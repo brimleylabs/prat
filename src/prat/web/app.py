@@ -312,12 +312,24 @@ def create_app(
         from prat.evaluate import remediate
 
         windows = asyncio.create_task(remediate.watch(settings.home, context.db, stop_alerts))
+        # The PRAT Hub link (prat.hub): started only when [hub] says so, otherwise nothing runs.
+        from prat.hub import sync as hub_sync
+        from prat.hub.triage import propose as hub_triage
+
+        async def triage(task: dict[str, Any]) -> Any:
+            return await hub_triage(
+                engine.runtime, settings.home, task, model=settings.models.get("planner")
+            )
+
+        hub = hub_sync.start(settings, context.db, stop_alerts, propose=triage)
         try:
             yield
         finally:
             stop_alerts.set()
             watchdog.cancel()
-            for task in (watchdog, alerting, windows):
+            for task in (watchdog, alerting, windows, hub):
+                if task is None:
+                    continue
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
             if context.dreams is not None:

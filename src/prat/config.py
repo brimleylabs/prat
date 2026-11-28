@@ -18,7 +18,7 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic.fields import FieldInfo
 from pydantic_settings import (
     BaseSettings,
@@ -76,6 +76,33 @@ class _InstallationEnv(EnvSettingsSource):
         if field_name in NOT_FROM_ENVIRONMENT:
             return None, field_name, False
         return super().get_field_value(field, field_name)
+
+
+class HubLink(BaseModel):
+    """One project allowed to exchange cards with a PRAT Hub (prat.hub). Projects that are
+    not listed never send or receive anything."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    project: str
+    workspace: str
+    hub_project: str
+    # The local card starts ready instead of draft, so it runs without a person's go-ahead.
+    auto_ready: bool = False
+
+
+class HubSettings(BaseModel):
+    """The optional link to a PRAT Hub: ``[hub]`` and ``[[hub.link]]`` in config.toml."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    url: str | None = None
+    # A file holding the bearer token (owner-only); the token is never printed or logged.
+    token_file: Path | None = None
+    enabled: bool = False
+    # Seconds between syncs under `prat serve`; unset, the job does not run.
+    sync_seconds: float | None = Field(default=None, gt=0)
+    link: list[HubLink] = Field(default_factory=list)
 
 
 class Settings(BaseSettings):
@@ -243,6 +270,8 @@ class Settings(BaseSettings):
     # With "half": the agents (keys: python, laravel, critic, ...) that get it; unset, a fixed
     # half by name.
     continuity_with: list[str] = Field(default_factory=list)
+    # Optional link to a PRAT Hub (prat.hub); off by default.
+    hub: HubSettings = Field(default_factory=HubSettings)
     # Web UI ---------------------------------------------------------------------
     # Loopback only by default. A non-loopback address also needs web_allow_remote.
     web_host: str = "127.0.0.1"
@@ -395,6 +424,18 @@ auth_mode = "api_key"
 # Tests written from the card alone and run on the work: "off", "high" (high-complexity
 # cards) or "all".
 # held_out_tests = "off"
+
+# Link to a PRAT Hub (see docs/GUIDE.md). Off by default; only projects listed below take part.
+# [hub]
+# url = "https://hub.example.org"
+# token_file = "/home/you/.prat/hub-token"   # owner-only file holding the bearer token
+# enabled = false
+# sync_seconds = 60                          # `prat serve` syncs this often; unset: it does not
+# [[hub.link]]
+# project = "acme-api"
+# workspace = "acme"
+# hub_project = "api"
+# auto_ready = false
 
 # Model per role. Defaults: builder and critic Sonnet, planner Opus, helpers Haiku.
 # [models]

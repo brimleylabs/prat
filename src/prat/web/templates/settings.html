@@ -60,6 +60,14 @@
       </dl>
     </section>
 
+    <section class="panel" aria-labelledby="hub-h">
+      <header class="panel-head"><h2 id="hub-h">{{ icon('info') }}PRAT Hub link</h2></header>
+      <dl class="kv panel-body">
+        <div><dt>Sync job</dt><dd>{{ hub_state }}</dd></div>
+        <div><dt>Linked projects</dt><dd>{% if hub_links %}{% for l in hub_links %}<span class="mono chip">{{ l }}</span> {% endfor %}{% else %}none: no project takes part{% endif %}</dd></div>
+      </dl>
+    </section>
+
     <section class="panel" aria-labelledby="about-h">
       <header class="panel-head"><h2 id="about-h">{{ icon('info') }}About</h2></header>
       <dl class="kv panel-body">
