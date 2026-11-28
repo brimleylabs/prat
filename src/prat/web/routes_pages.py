@@ -13,6 +13,7 @@ from sqlalchemy.engine import make_url
 
 from prat import __version__, project_detect, store
 from prat.domain import CardStatus, Complexity
+from prat.hub.sync import job_state as hub_job_state
 from prat.journal import read_journal
 from prat.model_registry import DEFAULT_MODELS, Role, resolve_model
 from prat.projects import (
@@ -454,6 +455,10 @@ async def settings_page(request: Request) -> Response:
             "token_file": str(settings.access_token_file),
             "token_private": token_permissions_ok(settings.access_token_file),
             "prat_version": __version__,
+            "hub_state": hub_job_state(settings)[1],
+            "hub_links": [
+                f"{k.project} → {k.workspace}/{k.hub_project}" for k in settings.hub.link
+            ],
         },
         nav="settings",
     )

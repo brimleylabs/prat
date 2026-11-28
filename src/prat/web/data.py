@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from prat import store
-from prat.db import Card, Client, Comment, Event, ImproveCycle, Project, Run, RunStep
+from prat.db import Card, Client, Comment, Event, HubCard, ImproveCycle, Project, Run, RunStep
 from prat.domain import CardKind, CardStatus, RunStatus, StepName, StepStatus
 from prat.engine import Engine
 from prat.git import DiffStats, Git, GitError, WorktreeManager
@@ -51,6 +51,8 @@ class Tile:
     step: str | None
     verdict: str | None
     updated_at: datetime | None
+    # The number of the card on a PRAT Hub it came from (prat.hub), when it came from one.
+    hub_number: int | None = None
 
 
 @dataclass
@@ -114,6 +116,14 @@ def load_board(
     runs = latest_runs(session, (c.id for c in cards))
     counts = run_counts(session, (c.id for c in cards))
     scheduled = engine.scheduled_cards()
+    hub_numbers: dict[int, int | None] = {}
+    if cards:
+        rows = session.execute(
+            select(HubCard.card_id, HubCard.number).where(
+                HubCard.card_id.in_([c.id for c in cards])
+            )
+        )
+        hub_numbers = {card_id: number for card_id, number in rows}
     by_status: dict[str, list[Tile]] = {str(s): [] for s in views.BOARD_ORDER}
     for card in sorted(cards, key=lambda c: views.utc(c.updated_at) or c.created_at, reverse=True):
         run = runs.get(card.id)
@@ -129,6 +139,7 @@ def load_board(
                 step=_running_step(run),
                 verdict=_verdict_of(run),
                 updated_at=card.updated_at,
+                hub_number=hub_numbers.get(card.id),
             )
         )
     return [Column(str(status), by_status[str(status)]) for status in views.BOARD_ORDER]

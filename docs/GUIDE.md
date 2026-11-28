@@ -1061,6 +1061,46 @@ files and files over 1 MB are not replayed, and the export says which. An export
 hidden check until you add a `[check]` table and a `hidden/` folder; until then it reports
 gates, verdicts and policy only.
 
+## Linking to a PRAT Hub
+
+A PRAT Hub is a separate web service that holds accepted cards. PRAT can work them and report
+back. The link is optional and off by default; nothing about how cards are built, gated,
+reviewed, merged or pushed changes, and pushing stays yours.
+
+```toml
+[hub]
+url = "https://hub.example.org"
+token_file = "/home/you/.prat/hub-token"   # an owner-only file (chmod 600); never printed or logged
+enabled = true                              # default false
+sync_seconds = 60                           # no default: unset, the job does not run
+
+[[hub.link]]                                # only listed projects send or receive anything
+project = "acme-api"                        # the local project
+workspace = "acme"                          # the hub workspace
+hub_project = "api"                         # the hub project
+auto_ready = false                          # true: new cards start ready, not draft
+```
+
+Under `prat serve`, each pass pulls the hub's work, makes a **draft** local card for each new hub
+card of a linked project (goal and criteria from the hub; you decide to run it), and reports
+progress: a claim with a lease when the card starts running, a heartbeat while it runs, and
+events `running` to `building`, `review` to `in_review`, `rework` to `sent_back` and merged
+locally to `merged`. When a card reaches review its packet (commit, gates, verdict, criteria,
+lesson, diff summary) is uploaded. If the hub says another runner holds the card (409), the
+card stays local and is marked held elsewhere. Every outgoing body goes through PRAT's secret
+scan first and is not sent if it matches. Triage requests get a read-only pass (no worktree, no
+tools; the request text is quoted data, never instructions) and its proposal is posted.
+
+| Command | |
+| --- | --- |
+| `prat hub status` | the settings (not the token), why the job runs or not, linked projects |
+| `prat hub link <project> --workspace W --hub-project P` | add a `[[hub.link]]` to config.toml |
+| `prat hub unlink <project>` | remove it; the project sends and receives nothing from then on |
+| `prat hub sync` | one pass now (works without `enabled`) |
+| `prat hub approvals <card id>` | the hub's approvals, and whether each is for the commit the card was merged as |
+
+Cards from a hub show a `Hub #n` badge on the board. Settings shows the job's state.
+
 ## Documentation
 
 - [docs/ARCHITECTURE.md](ARCHITECTURE.md): modules, state machines, data model and the

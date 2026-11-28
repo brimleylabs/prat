@@ -3,6 +3,7 @@
   <span class="tile-top">
     <span class="tile-id">#{{ t.id }}</span>
     {% if multi_project %}<span class="chip">{{ t.project_slug }}</span>{% endif %}
+    {% if t.hub_number is not none %}<span class="chip" title="Card {{ t.hub_number }} on the PRAT Hub">Hub #{{ t.hub_number }}</span>{% endif %}
   </span>
   <span class="tile-title">{{ t.title }}</span>
   <span class="tile-meta">

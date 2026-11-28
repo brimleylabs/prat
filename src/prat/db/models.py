@@ -180,6 +180,28 @@ class Card(Base):
         return CardStatus(value)
 
 
+class HubCard(Base):
+    """A card of a PRAT Hub worked here as a local card (prat.hub)."""
+
+    __tablename__ = "hub_cards"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    card_id: Mapped[int] = mapped_column(
+        ForeignKey("cards.id", ondelete="CASCADE"), unique=True, index=True
+    )
+    hub_card_id: Mapped[str] = mapped_column(String(100), unique=True)
+    workspace: Mapped[str] = mapped_column(String(200))
+    hub_project: Mapped[str] = mapped_column(String(200))
+    number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # "linked", or "held_elsewhere" when the hub refused the claim (another runner holds it).
+    state: Mapped[str] = mapped_column(String(32), default="linked")
+    claimed: Mapped[bool] = mapped_column(Boolean, default=False)
+    # The last hub status reported, and the commit of the last packet uploaded.
+    reported: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    packet_commit: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class Run(Base):
     __tablename__ = "runs"
 
