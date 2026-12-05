@@ -3,6 +3,7 @@ in-process fake hub (an httpx mock transport; no network)."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
@@ -190,6 +191,39 @@ async def test_auto_ready_link_makes_the_card_ready(
     await run_sync(settings, db, hub)
     with db.session() as session:
         assert session.scalars(select(Card)).one().status == CardStatus.READY
+
+
+async def test_cards_created_ready_are_handed_to_the_server_at_once(
+    linked: Settings, db: Database, hub: FakeHub
+) -> None:
+    link = linked.hub.link[0].model_copy(update={"auto_ready": True})
+    settings = linked.model_copy(update={"hub": linked.hub.model_copy(update={"link": [link]})})
+    hub.cards = [hub_card()]
+    report = await run_sync(settings, db, hub)
+    assert report.ready == [local_card(db)]
+    again = await run_sync(settings, db, hub)  # already known: not handed over twice
+    assert again.ready == []
+
+    queued: list[list[int]] = []
+    stop = asyncio.Event()
+    hub.cards = [hub_card(8)]
+
+    def on_ready(ids: list[int]) -> None:
+        queued.append(ids)
+        stop.set()
+
+    await asyncio.wait_for(
+        sync.watch(settings, db, stop, client_factory=lambda _s: hub.client(), on_ready=on_ready), 5
+    )
+    assert len(queued) == 1 and len(queued[0]) == 1
+
+
+async def test_draft_cards_are_not_handed_to_the_server(
+    linked: Settings, db: Database, hub: FakeHub
+) -> None:
+    hub.cards = [hub_card()]
+    report = await run_sync(linked, db, hub)
+    assert report.created == 1 and report.ready == []
 
 
 # Claim, heartbeat and state mapping ----------------------------------------------------------

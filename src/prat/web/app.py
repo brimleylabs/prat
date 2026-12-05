@@ -321,7 +321,24 @@ def create_app(
                 engine.runtime, settings.home, task, model=settings.models.get("planner")
             )
 
-        hub = hub_sync.start(settings, context.db, stop_alerts, propose=triage)
+        def queue_hub_cards(card_ids: list[int]) -> None:
+            # Cards the hub sync just created ready, in this process: queue them now.
+            started = []
+            for card_id in card_ids:
+                if engine.is_scheduled(card_id):
+                    continue
+                try:
+                    engine.submit(card_id)
+                except Exception:
+                    log.exception("could not queue hub card %s; the ready sweep retries", card_id)
+                    continue
+                started.append(card_id)
+            if started:
+                log.warning("hub cards queued as they arrived: %s", started)
+
+        hub = hub_sync.start(
+            settings, context.db, stop_alerts, propose=triage, on_ready=queue_hub_cards
+        )
         try:
             yield
         finally:

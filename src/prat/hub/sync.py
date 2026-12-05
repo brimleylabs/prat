@@ -52,6 +52,8 @@ class SyncReport:
     packets: int = 0
     triaged: int = 0
     ignored: int = 0
+    # Local ids of cards created ready by this pass: the server queues them at once.
+    ready: list[int] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
     note: str = ""
 
@@ -158,6 +160,8 @@ def _pull(settings: Settings, db: Database, client: HubClient, report: SyncRepor
                 )
             )
             report.created += 1
+            if link.auto_ready:
+                report.ready.append(card.id)
     return [t for t in work.get("triage") or [] if isinstance(t, dict)]
 
 
@@ -301,8 +305,13 @@ async def watch(
     *,
     propose: Propose | None = None,
     client_factory: Callable[[Settings], HubClient] = make_client,
+    on_ready: Callable[[list[int]], None] | None = None,
 ) -> None:
-    """The server's sync loop; started only when :func:`job_state` says it runs."""
+    """The server's sync loop; started only when :func:`job_state` says it runs.
+
+    ``on_ready`` gets the cards a pass created ready, so the server can queue them at once
+    instead of waiting for its ready-card sweep (which leaves young cards alone for a while).
+    """
     every = settings.hub.sync_seconds or 60.0
     while not stop.is_set():
         try:
@@ -313,6 +322,8 @@ async def watch(
                 client.close()
             for problem in report.problems:
                 log.warning("hub sync: %s", problem)
+            if on_ready is not None and report.ready:
+                on_ready(report.ready)
         except HubError as exc:
             log.warning("hub sync: %s", exc)
         except Exception:
@@ -328,12 +339,13 @@ def start(
     *,
     propose: Propose | None = None,
     client_factory: Callable[[Settings], HubClient] = make_client,
+    on_ready: Callable[[list[int]], None] | None = None,
 ) -> asyncio.Task[None] | None:
     """Start the loop under ``prat serve``, or return None (and do nothing) when it is off."""
     if not job_state(settings)[0]:
         return None
     return asyncio.create_task(
-        watch(settings, db, stop, propose=propose, client_factory=client_factory)
+        watch(settings, db, stop, propose=propose, client_factory=client_factory, on_ready=on_ready)
     )
 
 
