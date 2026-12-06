@@ -911,3 +911,18 @@ async def test_a_card_sent_back_is_built_again_with_more_effort(
         assert card is not None
         execute = next(s for s in card.runs[1].steps if str(s.name) == "execute")
         assert (execute.detail or {})["config"]["efforts"]["builder"] == "high"
+
+
+async def test_approve_no_deploy_marks_the_merge_for_ci_to_skip(
+    settings: Settings, db: Database, project: Project
+) -> None:
+    card_id = add_card(db, project, goal="Add hello.greet()")
+    reviewer = FakeReviewer(Verdict.COMPLETE, "Looks right.")
+    engine, _runtime = make_engine(
+        settings, db, [*WRITE_GREET], reviewer=reviewer, review_during_gates=False
+    )
+    result = await engine.run_card(card_id)
+    assert result.card_status is CardStatus.REVIEW
+    await engine.approve(card_id, no_deploy=True)
+    agent = Path(project.agent_path)
+    assert git(agent, "log", "-1", "--format=%s") == f"Merge card {card_id}: Add greet [skip ci]"

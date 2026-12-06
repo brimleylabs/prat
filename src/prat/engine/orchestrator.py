@@ -831,13 +831,18 @@ class Engine:
 
     # Approval and rework ----------------------------------------------------
 
-    async def approve(self, card_id: int, *, automatic: bool = False) -> MergeResult:
+    async def approve(
+        self, card_id: int, *, automatic: bool = False, no_deploy: bool = False
+    ) -> MergeResult:
         """Merge a reviewed card into the agent clone's default branch, locally.
 
         Approval is bound to a commit: it is refused when the card branch has
         moved since the gates and the reviewer looked at it. ``automatic``
         (landing without a person) also needs a "met" verdict for that commit
-        and no change category the project reserves for a person.
+        and no change category the project reserves for a person. ``no_deploy``
+        puts ``[skip ci]`` in the merge commit's message, which GitHub Actions, GitLab
+        CI and most other CI systems read as "start nothing for this push": for a
+        change that needs no release, such as documentation.
         """
         with self.db.session() as session:
             card = store.get_card(session, card_id)
@@ -902,9 +907,10 @@ class Engine:
                         kind="merge_conflict",
                     )
                 raise ApproveError(f"card {card_id}: database merge failed: {exc}") from exc
+            message = f"Merge card {card_id}: {title}" + (" [skip ci]" if no_deploy else "")
             try:
                 commit = await asyncio.to_thread(
-                    self.worktrees.merge, agent, branch, default, f"Merge card {card_id}: {title}"
+                    self.worktrees.merge, agent, branch, default, message
                 )
             except MergeConflict as exc:
                 # The code did not land, so the data must not either.

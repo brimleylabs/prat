@@ -955,13 +955,23 @@ def card_resume(
 
 
 @card_app.command("approve")
-def card_approve(ctx: typer.Context, card_id: int) -> None:
+def card_approve(
+    ctx: typer.Context,
+    card_id: int,
+    no_deploy: bool = typer.Option(
+        False,
+        "--no-deploy",
+        help="Put [skip ci] in the merge commit message, so pushing it starts no CI pipeline or "
+        "deploy (GitHub Actions, GitLab CI and most others honour it). For changes that need no "
+        "release, such as documentation.",
+    ),
+) -> None:
     """Merge a reviewed card into the agent clone's default branch (local, no push)."""
     with _database(ctx) as (settings, db):
         engine = Engine(settings, db, FakeRuntime([]))
 
         async def approve_and_set_up() -> MergeResult:
-            merged = await engine.approve(card_id)
+            merged = await engine.approve(card_id, no_deploy=no_deploy)
             await engine.checkouts_set_up()
             return merged
 
