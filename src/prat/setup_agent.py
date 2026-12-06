@@ -199,6 +199,11 @@ Situations you will meet, in any language, and how to resolve them:
   host.docker.internal for a running environment). Install with the language's own package
   manager and registry; never download install scripts from anywhere else. A guard that insists
   the database is on this machine must also accept those relay names.
+- Environments built somewhere else. A virtual environment, a compiled extension or a cached
+  build points at the exact interpreter or toolchain that made it, and a project may run on this
+  machine and inside the sandbox's container. Setup must check that what it finds still works
+  (run the environment's interpreter, not just test that the folder exists) and rebuild it when
+  it does not.
 - Seed or demo data. When the development database already holds data, the app's demo seeding
   must not add more or collide with it: turn it off with the app's own switch, set in the
   environment, not in code.
