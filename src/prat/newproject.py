@@ -518,6 +518,54 @@ def architecture_markdown(proposal: Proposal) -> str:
     return "\n".join(out)
 
 
+def plain_text(proposal: Proposal) -> str:
+    """The proposal as plain sentences and lists, for places that show text as typed (a chat
+    thread): no tables, no diagram."""
+    p = proposal.proposal
+    s = p.get("stack", {})
+    out = [f"{p['name']} ({p['slug']})", "", p.get("summary", "")]
+    if p.get("users"):
+        out += ["", f"Who uses it: {p['users']}"]
+    stack = ", ".join(
+        f"{label} {s[key]}"
+        for key, label in (
+            ("language", "language"),
+            ("framework", "framework"),
+            ("database", "database"),
+            ("frontend", "frontend"),
+            ("hosting", "hosting"),
+        )
+        if s.get(key)
+    )
+    out += ["", f"Stack: {stack}."]
+    if s.get("reason"):
+        out.append(f"Why: {s['reason']}")
+    if p.get("ecosystem_fit"):
+        out += ["", f"How it fits our other apps: {p['ecosystem_fit']}"]
+    if p.get("components"):
+        out += ["", "Parts:"] + [f"- {c['name']}: {c['responsibility']}" for c in p["components"]]
+    if p.get("data"):
+        out += ["", "Data:"] + [
+            f"- {d['name']}: {d['fields']}" + (f" ({d['notes']})" if d["notes"] else "")
+            for d in p["data"]
+        ]
+    if p.get("integrations"):
+        out += ["", "Connections:"] + [
+            f"- {i['system']} ({i['direction']}): {i['how']}" for i in p["integrations"]
+        ]
+    out += ["", "Milestones (each becomes a card; the first builds the skeleton):"]
+    for i, m in enumerate(p.get("milestones", [])):
+        after = ", ".join(str(d + 1) for d in m["depends_on"])
+        out.append(f"{i + 1}. {m['title']}: {m['goal']}" + (f" (after {after})" if after else ""))
+    if p.get("risks"):
+        out += ["", "Risks:"] + [f"- {r}" for r in p["risks"]]
+    if p.get("open_questions"):
+        out += ["", "Open questions (answer them in your reply if you can):"] + [
+            f"- {q['question']} Assumed meanwhile: {q['assumption']}" for q in p["open_questions"]
+        ]
+    return "\n".join(out)
+
+
 def readme_markdown(proposal: Proposal) -> str:
     p = proposal.proposal
     return (

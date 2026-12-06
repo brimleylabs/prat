@@ -177,3 +177,15 @@ def test_decline(settings: Settings) -> None:
         settings.home, title="Tracker", idea="Track signups by source for the team."
     )
     assert newproject.decline(settings.home, p.id, "not now").status == "declined"
+
+
+def test_plain_text_reads_without_tables_or_diagram(settings: Settings, db: Database) -> None:
+    p = newproject.start(
+        settings.home, title="Tracker", idea="Track signups by source for the team."
+    )
+    p = run_draft(settings, db, p.id, proposal_json())
+    text = newproject.plain_text(p)
+    assert "Stack: language Python 3.12, framework FastAPI" in text
+    assert "3. Reports: Source reports. (after 1, 2)" in text
+    assert "Which sources? Assumed meanwhile: all of them" in text
+    assert "|" not in text and "flowchart" not in text

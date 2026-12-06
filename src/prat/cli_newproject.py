@@ -112,13 +112,27 @@ def list_(ctx: typer.Context) -> None:
 
 
 @newproject_app.command("show")
-def show(ctx: typer.Context, proposal_id: str) -> None:
+def show(
+    ctx: typer.Context,
+    proposal_id: str,
+    plain: Annotated[
+        bool, typer.Option("--plain", help="Status and the proposal as plain text, for a thread.")
+    ] = False,
+) -> None:
     """A proposal: the architecture, status and what happened."""
     with _database(ctx) as (settings, _db):
         try:
             proposal = newproject.get(settings.home, proposal_id)
         except newproject.NewProjectError as exc:
             raise _fail(str(exc)) from exc
+    if plain:
+        typer.echo(f"status: {proposal.status}")
+        typer.echo(f"project: {proposal.project or ''}")
+        typer.echo(f"cards: {' '.join(str(c) for c in proposal.cards)}")
+        typer.echo(f"error: {proposal.error}")
+        typer.echo("")
+        typer.echo(newproject.plain_text(proposal) if proposal.proposal else "")
+        return
     _print(proposal)
     for h in proposal.history:
         when = datetime.fromtimestamp(h["at"]).strftime("%m-%d %H:%M")
