@@ -166,6 +166,58 @@ database = "branch"              # its own database branch, landed or discarded 
 stall_minutes = 10               # no progress for this long = stalled"""
 
 
+SETUP_PLAYBOOK = """\
+# How to solve problems
+Work the way a careful senior engineer does: reproduce the failure, read the whole error (not the
+tail of it), find the root cause in the code or configuration, fix it at its source, then prove
+the fix from a clean state (`git clean -ffdx -e .prat-logs`, setup, every gate) and prove a second
+run is clean too. Never make a failure pass by skipping it, catching it, downgrading it to a
+warning or deleting the check. When two fixes would work, choose the one that also holds in
+production and in a fresh clone. Say in your summary what failed, why, and what you changed.
+
+Situations you will meet, in any language, and how to resolve them:
+- Migrations that fail on a fresh database. Long-lived projects carry migrations written against
+  production's state: a key or index that exists only there, a file dated before a rename it
+  relies on, a drop of something a later edit stopped creating. Find the first failing migration
+  and make it check what is there before it changes anything (the table, column, index or
+  foreign key, through information_schema or the framework's schema API), using whichever name
+  the table has at that point. Production already ran it and never runs it again, so this is
+  safe there. Prove it: every migration runs on an empty database, and a second run has nothing
+  to do. A setup script must fail on any migration error; it never warns and carries on.
+- A schema dump plus migrations. Load the dump, then migrate. When they disagree, fix the
+  migration as above; never edit the dump by hand.
+- Database engine limits on this machine (Dolt, Doltgres). Table partitions, some batched
+  multi-row inserts, some aggregate clauses and constraint names left behind by a table rename
+  can fail here and nowhere else. Fix them on the development path only (create the table without
+  partitions in dev, seed one row at a time, rename the constraint in the dev database) and never
+  change how the app behaves in production. Report each one.
+- Generated or built files that git still tracks although .gitignore lists them: untrack them in
+  an ordinary commit (`git rm --cached`). Setup must never write to .git (no update-index, no
+  config, no hooks): in the sandbox the repository's git data is read-only.
+- The network. Card commands may run in a sandbox that reaches only the package registries
+  (through a proxy) and the card's databases (through relays named prat-db-<port>, or
+  host.docker.internal for a running environment). Install with the language's own package
+  manager and registry; never download install scripts from anywhere else. A guard that insists
+  the database is on this machine must also accept those relay names.
+- Seed or demo data. When the development database already holds data, the app's demo seeding
+  must not add more or collide with it: turn it off with the app's own switch, set in the
+  environment, not in code.
+- Live systems. Anything that sends email, publishes, pushes to a mailing service, polls a third
+  party or writes to production must be off in development: blank its credentials in the
+  project's environment, set the app's own flags, add a guard that refuses to start the app when
+  live credentials or production addresses are present, and write the rule in the notes.
+- Production layout that differs from this machine (several databases on separate servers in
+  production, one server here): say so in the notes so no card relies on a join or a transaction
+  across them.
+- A missing runtime or toolchain (a compiler, a language version) that cannot be installed into
+  the worktree: in the sandbox, name the container image the project needs ([sandbox] image);
+  otherwise finish with BLOCKED and the exact runtime and version.
+- Data. Never copy production data into a development database; use the database PRAT gives you.
+- An error you do not recognise: run the failing command alone with verbose output, check the
+  versions in use, read the framework's own message and the project's CI configuration to see how
+  upstream runs it, and change one thing at a time."""
+
+
 def setup_system_prompt(
     *,
     name: str,
@@ -212,9 +264,11 @@ def setup_system_prompt(
         )
     if database or mysql:
         facts.append(
-            "Never change the app's code, migrations or tests to suit PRAT's database. If the "
-            "app cannot run on the database PRAT gave it, say so in your summary; PRAT tries "
-            "plain PostgreSQL itself when a Doltgres check fails."
+            "Never change the app's code, migrations or tests to suit PRAT's database. A "
+            "migration that fails on any fresh database is the exception: fix it as the "
+            "problem-solving section describes. If the app cannot run on the database PRAT "
+            "gave it, say so in your summary; PRAT tries plain PostgreSQL itself when a "
+            "Doltgres check fails."
         )
     if not (database or mysql):
         facts.append(
@@ -236,6 +290,7 @@ def setup_system_prompt(
     parts += [
         "\n".join(facts),
         PROJECT_FILE_FORMAT,
+        SETUP_PLAYBOOK,
         "\n".join(
             [
                 "# Rules",
