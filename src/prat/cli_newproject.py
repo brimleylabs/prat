@@ -170,11 +170,21 @@ def redraft(
 
 
 @newproject_app.command("approve")
-def approve(ctx: typer.Context, proposal_id: str) -> None:
+def approve(
+    ctx: typer.Context,
+    proposal_id: str,
+    onto: Annotated[
+        str | None,
+        typer.Option(
+            help="File the cards onto this existing project (its repository and hosting were "
+            "set up first) instead of creating a new repository."
+        ),
+    ] = None,
+) -> None:
     """Approve a proposal: create the repository, register the project and file its cards."""
     with _database(ctx) as (settings, db):
         try:
-            proposal = newproject.create_for(settings, db, proposal_id)
+            proposal = newproject.create_for(settings, db, proposal_id, onto=onto)
         except newproject.NewProjectError as exc:
             raise _fail(str(exc)) from exc
     if proposal.status != "created":

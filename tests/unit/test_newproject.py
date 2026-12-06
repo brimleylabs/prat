@@ -12,7 +12,7 @@ import pytest
 
 from prat import newproject, store
 from prat.config import Settings
-from prat.db import Database
+from prat.db import Database, Project
 from prat.domain import CardKind, CardStatus
 from prat.runtime import FakeRuntime
 
@@ -189,3 +189,28 @@ def test_plain_text_reads_without_tables_or_diagram(settings: Settings, db: Data
     assert "3. Reports: Source reports. (after 1, 2)" in text
     assert "Which sources? Assumed meanwhile: all of them" in text
     assert "|" not in text and "flowchart" not in text
+
+
+def test_approve_onto_an_existing_project_files_cards_and_creates_nothing(
+    settings: Settings, db: Database, project: Project, tmp_path: Path
+) -> None:
+    settings.projects_dir = tmp_path / "projects"
+    p = newproject.start(
+        settings.home, title="Tracker", idea="Track signups by source for the team."
+    )
+    p = run_draft(settings, db, p.id, proposal_json())
+    with pytest.raises(newproject.NewProjectError, match="no project 'nope'"):
+        newproject.create_for(settings, db, p.id, onto="nope")
+    p = newproject.create_for(settings, db, p.id, onto=project.slug)
+    assert p.status == "created" and p.project == project.slug, p.error
+    assert not (settings.projects_dir / "signup-tracker").exists()
+    with db.session() as session:
+        cards = {
+            c.id: c for c in store.list_cards(session, store.get_project(session, project.slug))
+        }
+        foundation = cards[p.cards[0]]
+        assert foundation.kind is CardKind.SETUP
+        assert "already exists" in foundation.goal and "```mermaid" in foundation.goal
+        assert cards[p.cards[1]].depends_on == [foundation.id]
+        with pytest.raises(store.NotFound):
+            store.get_project(session, "signup-tracker")

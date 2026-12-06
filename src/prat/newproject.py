@@ -588,6 +588,21 @@ Follow the ecosystem's conventions the design names (layout, configuration from 
 variables, test framework). Build only the foundation: later milestones are their own cards."""
 
 
+ONTO_FOUNDATION_GOAL = """\
+This project already exists: its repository, hosting and deploys were set up before the design was
+approved, and it holds a small starter app. Do not replace the deploy workflow or weaken any
+production-only safety check the starter has. First add docs/ARCHITECTURE.md with the approved
+design below, then build the foundation, the first milestone, exactly in the stack it names:
+{foundation_goal}
+
+Keep the project runnable and checkable by PRAT (.prat/project.toml gates and an environment whose
+health URL answers). Build only the foundation: later milestones are their own cards.
+
+The approved design (docs/ARCHITECTURE.md):
+
+{architecture}"""
+
+
 def _git(path: Path, *args: str) -> str:
     done = subprocess.run(
         ["git", "-C", str(path), *args], capture_output=True, text=True, timeout=120, check=False
@@ -644,9 +659,12 @@ def create_repository(
     return path
 
 
-def milestone_cards(session: Any, project: Any, proposal: Proposal, settings: Any) -> list[int]:
+def milestone_cards(
+    session: Any, project: Any, proposal: Proposal, settings: Any, *, onto: bool = False
+) -> list[int]:
     """The foundation (a setup card) and one card per later milestone, each held until the cards
-    it depends on land; high-complexity milestones become epics."""
+    it depends on land; high-complexity milestones become epics. ``onto``: the project existed
+    before the design (its foundation card also writes docs/ARCHITECTURE.md)."""
     from prat import store
     from prat.domain import CardKind, Complexity
     from prat.setup_agent import SETUP_CRITERIA, SETUP_TITLE
@@ -657,7 +675,13 @@ def milestone_cards(session: Any, project: Any, proposal: Proposal, settings: An
         session,
         project,
         title=f"{first['title']} ({SETUP_TITLE.format(name=project.name)})",
-        goal=FOUNDATION_GOAL.format(foundation_goal=first["goal"]),
+        goal=(
+            ONTO_FOUNDATION_GOAL.format(
+                foundation_goal=first["goal"], architecture=architecture_markdown(proposal)
+            )
+            if onto
+            else FOUNDATION_GOAL.format(foundation_goal=first["goal"])
+        ),
         acceptance_criteria="\n".join(
             x for x in (first["acceptance_criteria"], SETUP_CRITERIA) if x
         ),
@@ -693,8 +717,12 @@ def create(
     remote: Sequence[str] | None,
     make_database: Callable[[str], Any] | None = None,
     by: str = "person",
+    onto: str | None = None,
 ) -> Proposal:
-    """Approve a proposed project: create its repository, register it, file its cards."""
+    """Approve a proposed project: create its repository, register it, file its cards.
+
+    ``onto``: the slug of a project that already exists (its repository and hosting were set up
+    first); the cards are filed onto it and nothing new is created."""
     from prat import store
     from prat.projects import ProjectSpec, default_agent_path
 
@@ -704,16 +732,37 @@ def create(
             f"the proposal is {proposal.status}; only a proposed one can be approved"
         )
     with db.session() as session:
-        try:
-            store.get_project(session, proposal.slug)
-            raise NewProjectError(
-                f"a project {proposal.slug!r} already exists; ask for another name"
-            )
-        except store.NotFound:
-            pass
+        if onto:
+            try:
+                store.get_project(session, onto)
+            except store.NotFound as exc:
+                raise NewProjectError(
+                    f"there is no project {onto!r} to file the cards onto"
+                ) from exc
+        else:
+            try:
+                store.get_project(session, proposal.slug)
+                raise NewProjectError(
+                    f"a project {proposal.slug!r} already exists; ask for another name"
+                )
+            except store.NotFound:
+                pass
     proposal.status = "approved"
     proposal.note("approved", "approved", by)
     save(home, proposal)
+    if onto:
+        try:
+            with db.session() as session:
+                project = store.get_project(session, onto)
+                proposal.cards = milestone_cards(session, project, proposal, settings, onto=True)
+            proposal.project = onto
+            proposal.status = "created"
+            proposal.note("created", f"cards {proposal.cards} filed onto project {onto}", "prat")
+        except Exception as exc:
+            proposal.status = "proposed"
+            proposal.error = f"filing the cards failed: {exc}"[:1000]
+            proposal.note("failed", proposal.error, "prat")
+        return save(home, proposal)
     try:
         path = create_repository(proposal, projects_root, remote)
         if make_database is not None:
@@ -771,7 +820,9 @@ async def draft_for(settings: Any, db: Any, runtime: Any, proposal_id: str) -> P
     )
 
 
-def create_for(settings: Any, db: Any, proposal_id: str, by: str = "person") -> Proposal:
+def create_for(
+    settings: Any, db: Any, proposal_id: str, by: str = "person", onto: str | None = None
+) -> Proposal:
     """Approve a proposal with this installation's projects folder, remote command and database."""
     from prat import onboard
     from prat.setup_agent import create_project_database
@@ -785,4 +836,5 @@ def create_for(settings: Any, db: Any, proposal_id: str, by: str = "person") -> 
         remote=settings.new_project_remote,
         make_database=lambda slug: create_project_database(settings, slug),
         by=by,
+        onto=onto,
     )
