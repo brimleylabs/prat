@@ -52,6 +52,23 @@ class SandboxError(RuntimeError):
     """The sandbox is configured but cannot be used."""
 
 
+_ROOTLESS: dict[str, bool] = {}
+
+
+def rootless(docker: str) -> bool:
+    """Whether the Docker daemon this command talks to runs rootless (asked once per process)."""
+    if docker not in _ROOTLESS:
+        try:
+            out = subprocess.run(
+                [docker, "info", "--format", "{{json .SecurityOptions}}"],
+                capture_output=True, text=True, timeout=DOCKER_TIMEOUT_SECONDS, check=False,
+            ).stdout  # fmt: skip
+        except (OSError, subprocess.SubprocessError):
+            out = ""
+        _ROOTLESS[docker] = "rootless" in out
+    return _ROOTLESS[docker]
+
+
 def supported() -> bool:
     """Containers share this machine's paths and user id only on macOS and Linux."""
     return sys.platform in ("darwin", "linux")
@@ -351,7 +368,10 @@ class Sandbox:
         env_path = self.env_file(env or {}, tag, direct=direct)
         # Linux and macOS only (see supported()); looked up by name for type checks elsewhere.
         uid, gid = getattr(os, "getuid", lambda: 1000)(), getattr(os, "getgid", lambda: 1000)()
-        user = f"{uid}:{gid}"
+        # Rootless Docker maps the container's root to this machine's user (and this user's id to a
+        # subordinate id that cannot write the worktree), so there the container runs as its root:
+        # still this user's rights only, with every capability dropped and no new privileges.
+        user = "0:0" if rootless(self.docker) else f"{uid}:{gid}"
         command = [
             self.docker, "run", "--rm", "-i", "--init",
             "--label", self.label,

@@ -74,8 +74,11 @@ def test_no_command_stays_on_the_host(command: str) -> None:
     }
 
 
-def test_without_databases_the_container_has_no_network(tmp_path: Path) -> None:
+def test_without_databases_the_container_has_no_network(tmp_path: Path, monkeypatch) -> None:
+    import prat.sandbox as sb
+
     sandbox = make(tmp_path)
+    monkeypatch.setitem(sb._ROOTLESS, sandbox.docker, False)
     argv = sandbox.run_argv(["pytest", "-q"], cwd=sandbox.workdir, env={"A": "1"})
     assert option(argv, "--network") == "none"
     assert argv[-3:] == ["prat-sandbox:1", "pytest", "-q"]
@@ -83,6 +86,18 @@ def test_without_databases_the_container_has_no_network(tmp_path: Path) -> None:
         assert required in argv
     if hasattr(os, "getuid"):
         assert option(argv, "--user") == f"{os.getuid()}:{os.getgid()}"
+
+
+def test_rootless_docker_runs_as_the_containers_root(tmp_path: Path, monkeypatch) -> None:
+    import prat.sandbox as sb
+
+    sandbox = make(tmp_path)
+    monkeypatch.setitem(sb._ROOTLESS, sandbox.docker, True)
+    argv = sandbox.run_argv(["pytest", "-q"], cwd=sandbox.workdir)
+    # rootless: the container's root is this machine's user, never real root
+    assert option(argv, "--user") == "0:0"
+    assert option(argv, "--cap-drop") == "ALL"
+    assert option(argv, "--security-opt") == "no-new-privileges"
 
 
 def test_only_the_worktree_and_a_home_folder_are_mounted(tmp_path: Path) -> None:
