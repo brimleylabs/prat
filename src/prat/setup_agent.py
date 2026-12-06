@@ -217,6 +217,9 @@ Situations you will meet, in any language, and how to resolve them:
 - A missing runtime or toolchain (a compiler, a language version) that cannot be installed into
   the worktree: in the sandbox, name the container image the project needs ([sandbox] image);
   otherwise finish with BLOCKED and the exact runtime and version.
+- A dependency release that breaks the app (a 500 on every request, an import error after a fresh
+  install): find the release that changed, pin the last good version in the project's own
+  dependency file with a comment saying why, and prove a fresh install works.
 - Data. Never copy production data into a development database; use the database PRAT gives you.
 - An error you do not recognise: run the failing command alone with verbose output, check the
   versions in use, read the framework's own message and the project's CI configuration to see how
