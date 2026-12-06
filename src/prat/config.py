@@ -16,7 +16,7 @@ from __future__ import annotations
 import os
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 from pydantic.fields import FieldInfo
@@ -89,6 +89,9 @@ class HubLink(BaseModel):
     hub_project: str
     # The local card starts ready instead of draft, so it runs without a person's go-ahead.
     auto_ready: bool = False
+
+
+EgressHost = Annotated[str, Field(pattern=r"^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$", max_length=253)]
 
 
 class HubSettings(BaseModel):
@@ -233,6 +236,10 @@ class Settings(BaseSettings):
     # Limits for each container.
     sandbox_memory: str = Field(default="4g", pattern=r"^\d+[bkmg]?$")
     sandbox_cpus: float = Field(default=2.0, gt=0, le=256)
+    # Hosts a card's containers may reach over HTTPS through the sandbox's egress proxy, such as
+    # package registries, so setup can install dependencies; every other address stays
+    # unreachable. A host matches an entry equal to it or ending in "." plus it. Empty: none.
+    sandbox_egress: list[EgressHost] = Field(default_factory=list, max_length=50)
     # Role to model overrides, e.g. {builder = "claude-haiku-5-5"}.
     models: dict[str, str] = Field(default_factory=dict)
     # Role to effort overrides, e.g. {builder = "low"}: how hard a role's model works per step.

@@ -198,3 +198,36 @@ def test_a_configured_sandbox_that_cannot_run_fails_closed(tmp_path: Path) -> No
     )
     with pytest.raises(SandboxError):
         for_settings(settings, name="x", workdir=tmp_path, network=False)
+
+
+def test_egress_proxy_allows_only_listed_https_hosts(monkeypatch) -> None:
+    import importlib
+
+    monkeypatch.setenv("PRAT_EGRESS_ALLOW", "pypi.org,files.pythonhosted.org,github.com")
+    import prat.sandbox.egress as egress
+
+    egress = importlib.reload(egress)
+    assert egress.is_allowed("pypi.org", 443)
+    assert egress.is_allowed("files.pythonhosted.org", 443)
+    assert egress.is_allowed("codeload.github.com", 443)  # a subdomain of an entry
+    assert not egress.is_allowed("pypi.org", 80)  # HTTPS only
+    assert not egress.is_allowed("evil-pypi.org", 443)  # not a subdomain
+    assert not egress.is_allowed("pypi.org.attacker.com", 443)
+    assert not egress.is_allowed("10.0.2.2", 443)  # never an address
+    assert not egress.is_allowed("example.com", 443)
+
+
+def test_egress_gives_a_private_network_and_the_proxy(tmp_path: Path, monkeypatch) -> None:
+    import dataclasses
+
+    import prat.sandbox as sb
+
+    sandbox = dataclasses.replace(make(tmp_path), egress=("pypi.org",))
+    sandbox.home_dir.mkdir(parents=True, exist_ok=True)
+    sandbox._prepared = True  # no docker in unit tests
+    monkeypatch.setitem(sb._ROOTLESS, sandbox.docker, False)
+    assert sandbox.network_name.endswith("-net")
+    argv = sandbox.run_argv(["pip", "install", "x"], cwd=sandbox.workdir, env={"A": "1"})
+    assert option(argv, "--network") == sandbox.network_name
+    env = Path(option(argv, "--env-file")).read_text()
+    assert "HTTPS_PROXY=http://prat-egress:3128" in env and "NO_PROXY=" in env

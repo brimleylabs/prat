@@ -140,6 +140,7 @@ def for_settings(
         env=env,
         memory=settings.sandbox_memory,
         cpus=settings.sandbox_cpus,
+        egress=tuple(settings.sandbox_egress),
     )
 
 
@@ -229,6 +230,9 @@ class Sandbox:
     git_pointer: str | None = None
     memory: str = "4g"
     cpus: float = 2.0
+    # Hosts a container without the network may still reach over HTTPS, through the egress proxy
+    # (prat.sandbox.egress), such as package registries. Empty: no way out at all.
+    egress: tuple[str, ...] = ()
     _prepared: bool = field(default=False, init=False, repr=False)
 
     @classmethod
@@ -245,6 +249,7 @@ class Sandbox:
         env: Mapping[str, str] | None = None,
         memory: str = "4g",
         cpus: float = 2.0,
+        egress: Sequence[str] = (),
     ) -> Sandbox:
         prefix = "prat-" + _NAME.sub("-", name.lower()).strip("-.")[:60]
         pointer = workdir / ".git"
@@ -261,6 +266,7 @@ class Sandbox:
             git_pointer=pointer.read_text(encoding="utf-8") if pointer.is_file() else None,
             memory=memory,
             cpus=cpus,
+            egress=tuple(egress) if not network else (),
         )
 
     @property
@@ -271,7 +277,7 @@ class Sandbox:
     def network_name(self) -> str:
         if self.network:
             return "bridge"
-        return f"{self.prefix}-net" if self.db_ports else "none"
+        return f"{self.prefix}-net" if (self.db_ports or self.egress) else "none"
 
     @property
     def home_dir(self) -> Path:
@@ -286,13 +292,33 @@ class Sandbox:
             return
         self.home_dir.mkdir(parents=True, exist_ok=True)
         self.state_dir.chmod(0o700)
-        if not self.network and self.db_ports:
+        if not self.network and (self.db_ports or self.egress):
             with contextlib.suppress(SandboxError):
                 _docker(self.docker, "network", "create", "--internal", "--label", self.label,
                         self.network_name)  # fmt: skip
             for port in self.db_ports:
                 self._start_relay(port)
+            if self.egress:
+                self._start_egress()
         self._prepared = True
+
+    def _start_egress(self) -> None:
+        """The egress proxy: on the bridge and on this sandbox's internal network as
+        ``prat-egress``, forwarding HTTPS to the allowed hosts only (prat.sandbox.egress)."""
+        name = f"{self.prefix}-egress"
+        script = Path(__file__).with_name("egress.py")
+        with contextlib.suppress(SandboxError):
+            _docker(self.docker, "rm", "-f", name)
+        _docker(
+            self.docker, "run", "-d", "--rm", "--name", name, "--label", self.label,
+            "--network", "bridge",
+            "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "65534:65534",
+            "--read-only", "-v", f"{script}:/egress.py:ro",
+            "-e", "PRAT_EGRESS_ALLOW=" + ",".join(self.egress),
+            "--entrypoint", "python3", self.relay_image, "/egress.py",
+        )  # fmt: skip
+        _docker(self.docker, "network", "connect", "--alias", "prat-egress",
+                self.network_name, name)  # fmt: skip
 
     def _start_relay(self, port: int) -> None:
         name = f"{self.prefix}-db-{port}"
@@ -342,6 +368,13 @@ class Sandbox:
         self.prepare()
         path = self.state_dir / f"env-{_NAME.sub('-', tag)}"
         lines = [f"HOME={CONTAINER_HOME}"]
+        if self.egress and not direct:
+            proxy = "http://prat-egress:3128"
+            db_hosts = [f"prat-db-{p}" for p in self.db_ports]
+            no_proxy = ",".join(["localhost", "127.0.0.1", *db_hosts])
+            for key in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
+                lines.append(f"{key}={proxy}")
+            lines += [f"NO_PROXY={no_proxy}", f"no_proxy={no_proxy}"]
         for key, value in self.container_env(env, direct=direct).items():
             if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) and "\n" not in value:
                 lines.append(f"{key}={value}")
