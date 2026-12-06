@@ -407,7 +407,10 @@ class EnvironmentManager:
             folder.mkdir(parents=True, exist_ok=True)
             log_file = folder / "output.log"
             container: dict[str, str] = {}
-            sandbox = self.sandboxes(slug, card_id, base, environ) if self.sandboxes else None
+            try:
+                sandbox = self.sandboxes(slug, card_id, base, environ) if self.sandboxes else None
+            except SandboxError as exc:  # the project's own image could not be built or used
+                raise EnvironmentError(f"could not start {env.title}: {exc}") from exc
             if sandbox is not None:
                 # The container sees only the environment's own variables, and answers on
                 # this machine's loopback address at the same port.

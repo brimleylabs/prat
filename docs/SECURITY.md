@@ -300,6 +300,21 @@ reach. A project chooses its image with `[sandbox] image = "..."` in its project
 `sh`, and `socat` for environments. If the sandbox is configured but cannot run, the card fails:
 PRAT never falls back to running the commands on this machine.
 
+A project can instead keep its own Dockerfile (`.prat/sandbox/Dockerfile`), which PRAT builds
+(`prat.sandbox.images`). The file is written by an agent, so it is checked before anything runs:
+every `FROM` (and `COPY --from`) names an allowed base image (`sandbox_base_images`, official
+distribution and language images by default) or an earlier stage, never a variable; no `RUN`
+asks for the host's network, a secret, an SSH agent, a device or insecure mode; no `ONBUILD`; the
+build context is the Dockerfile's own folder only, without symbolic links and under 20 MB, so no
+file outside it reaches the build. The build has the network (installs need it) but no secrets
+and no credentials, and runs under a time limit. PRAT's own layer is added without the network;
+the image is then run with no network and no capabilities to check `sh`, `git`, `socat` and the
+project's `[sandbox] check` commands, and only an image that passes is tagged for use. Cards run
+in it with exactly the same confinement as in PRAT's image. A project's `[sandbox] ecosystems`
+add that ecosystem's package registries to the egress proxy's list (`sandbox_project_egress =
+"none"` turns this off). An installation that does not want project images sets
+`sandbox_project_images = false`.
+
 ## Not covered yet
 
 - **Without the sandbox, nothing is confined.** With `sandbox = "off"` (the default) agents and

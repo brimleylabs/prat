@@ -53,6 +53,7 @@ from prat.runtime import AgentRuntime, FakeRuntime, FakeScript
 if TYPE_CHECKING:
     from prat.environments import EnvironmentManager
     from prat.evals import CaseResult, EvalResult
+    from prat.projects import SandboxSpec
 
 app = typer.Typer(no_args_is_help=True, add_completion=False, help="PRAT: one agent per card.")
 db_app = typer.Typer(no_args_is_help=True, help="Database management.")
@@ -1118,13 +1119,138 @@ def sandbox_check(ctx: typer.Context) -> None:
     console.print(f"image {settings.sandbox_image} is ready")
 
 
+def _sandbox_project(ctx: typer.Context, slug: str) -> tuple[Settings, Path, SandboxSpec]:
+    """A project's folder (PRAT's own clone when it has one) and its [sandbox] settings."""
+    from prat import store
+    from prat.projects import ProjectFileError, load_spec
+
+    with _database(ctx) as (settings, db), db.session() as session:
+        try:
+            project = store.get_project(session, slug)
+        except store.NotFound as exc:
+            raise _fail(str(exc)) from exc
+        agent, checkout = Path(project.agent_path), Path(project.checkout_path)
+    folder = agent if (agent / ".git").exists() else checkout
+    try:
+        spec = load_spec(folder, default_name=slug)
+    except ProjectFileError as exc:
+        raise _fail(str(exc)) from exc
+    return settings, folder, spec.sandbox
+
+
+@sandbox_app.command("show")
+def sandbox_show(ctx: typer.Context, slug: str) -> None:
+    """Which image a project's cards run in, where it comes from, and the hosts they may reach."""
+    from prat.sandbox import SandboxError, ecosystems, images
+
+    settings, folder, spec = _sandbox_project(ctx, slug)
+    try:
+        dockerfile = images.dockerfile_of(spec, folder)
+    except SandboxError as exc:
+        raise _fail(str(exc)) from exc
+    extra = (
+        ecosystems.hosts(spec.ecosystems) if settings.sandbox_project_egress == "ecosystems" else ()
+    )
+    if dockerfile is not None:
+        context = images.context_of(dockerfile, spec.check)
+        built = images.exists(settings.docker_path, context.tag)
+        state = "built" if built else f"not built yet: prat sandbox build --project {slug}"
+        console.print(f"image: {context.tag} from {dockerfile.relative_to(folder)} ({state})")
+        problems = images.check_dockerfile(
+            dockerfile.read_text(encoding="utf-8"), settings.sandbox_base_images
+        )
+        for problem in problems:
+            err.print(f"[red]refused:[/red] {escape(problem)}")
+    elif spec.image:
+        console.print(f"image: {spec.image} (named in the project file)")
+    else:
+        console.print(f"image: {settings.sandbox_image} (PRAT's own)")
+    hosts = list(dict.fromkeys([*settings.sandbox_egress, *extra]))
+    console.print("egress: " + (", ".join(hosts) if hosts else "none"))
+    if spec.check:
+        console.print("checks: " + "; ".join(spec.check))
+
+
+@sandbox_app.command("images")
+def sandbox_images(ctx: typer.Context) -> None:
+    """The project images PRAT has built on this machine."""
+    from prat.sandbox import SandboxError, images
+
+    settings = _settings(ctx)
+    try:
+        rows = images.built_images(settings.docker_path)
+    except SandboxError as exc:
+        raise _fail(str(exc)) from exc
+    table = _table("tag", "from", "created", "size")
+    for row in rows:
+        table.add_row(row.tag, escape(row.source), row.created, row.size)
+    console.print(table)
+
+
+@sandbox_app.command("prune")
+def sandbox_prune(
+    ctx: typer.Context,
+    dry_run: Annotated[bool, typer.Option("--dry-run", help="Only say what would go.")] = False,
+) -> None:
+    """Remove project images no registered project's default branch uses any more. Only PRAT's
+    project images are touched, never any other image."""
+    from prat import store
+    from prat.projects import ProjectFileError, load_spec
+    from prat.sandbox import SandboxError, images
+
+    keep: set[str] = set()
+    with _database(ctx) as (settings, db), db.session() as session:
+        folders = [
+            Path(p.agent_path) if (Path(p.agent_path) / ".git").exists() else Path(p.checkout_path)
+            for p in store.list_projects(session)
+        ]
+    for folder in folders:
+        try:
+            spec = load_spec(folder).sandbox
+            dockerfile = images.dockerfile_of(spec, folder)
+        except (ProjectFileError, SandboxError, OSError):
+            continue
+        if dockerfile is not None:
+            with contextlib.suppress(SandboxError, OSError):
+                keep.add(images.context_of(dockerfile, spec.check).tag)
+    try:
+        gone = images.prune(settings.docker_path, keep, dry_run=dry_run)
+    except SandboxError as exc:
+        raise _fail(str(exc)) from exc
+    verb = "would remove" if dry_run else "removed"
+    console.print(f"{verb} {len(gone)} image(s); kept {len(keep)} in use")
+    for tag in gone:
+        console.print(f"  {tag}")
+
+
 @sandbox_app.command("build")
-def sandbox_build(ctx: typer.Context) -> None:
-    """Build PRAT's sandbox image (Python, Node, build tools, database clients)."""
+def sandbox_build(
+    ctx: typer.Context,
+    project: Annotated[
+        str | None,
+        typer.Option(help="Build this project's own image (its .prat/sandbox/Dockerfile) instead."),
+    ] = None,
+    force: Annotated[bool, typer.Option(help="Build again even if the image exists.")] = False,
+) -> None:
+    """Build PRAT's sandbox image (Python, Node, build tools, database clients), or a project's."""
     import subprocess
 
     from prat import sandbox
 
+    if project is not None:
+        from prat.sandbox import SandboxError, images
+
+        settings, folder, spec = _sandbox_project(ctx, project)
+        try:
+            dockerfile = images.dockerfile_of(spec, folder)
+            if dockerfile is None:
+                raise _fail(f"{project} has no sandbox Dockerfile ({images.DEFAULT_DOCKERFILE})")
+            source = dockerfile.relative_to(folder).as_posix()
+            tag = images.build(settings, dockerfile, checks=spec.check, source=source, force=force)
+        except SandboxError as exc:
+            raise _fail(str(exc)) from exc
+        console.print(f"built and checked {tag}")
+        return
     settings = _settings(ctx)
     if not sandbox.supported():
         raise _fail("the sandbox runs on macOS and Linux only")

@@ -2873,13 +2873,16 @@ class Engine:
             for project_db in dbs:
                 await asyncio.to_thread(project_db.create, epic_id)
             env = _database_env(spec, epic_id, environ)
-            sandbox = sandbox_for(
-                self.settings,
-                name=f"{slug}-epic-{epic_id}",
-                workdir=path,
-                network=False,
-                env=env,
-                image=spec.sandbox.image,
+            sandbox = await asyncio.to_thread(
+                functools.partial(
+                    sandbox_for,
+                    self.settings,
+                    name=f"{slug}-epic-{epic_id}",
+                    workdir=path,
+                    network=False,
+                    env=env,
+                    spec=spec.sandbox,
+                )
             )
             log_dir = self.settings.home / "runs" / f"epic-{epic_id}"
             log_dir.mkdir(parents=True, exist_ok=True)
@@ -3116,7 +3119,7 @@ class Engine:
             workdir=ctx.worktree_path,
             network=ctx.is_setup,
             env=env,
-            image=(spec or ctx.project_spec).sandbox.image,
+            spec=(spec or ctx.project_spec).sandbox,
         )
 
     def _policy(self, ctx: _Ctx, autonomy: Autonomy | None = None) -> Policy:

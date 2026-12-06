@@ -100,6 +100,21 @@ Dockerfiles, existing scripts). Prefer the project's own tools and versions. The
    a fixed port, and lists checks URLs that prove it reaches it, for example
    checks = ["http://127.0.0.1:{port}/api/health"].
 
+3. The container the project runs in. PRAT's default sandbox image has Python 3.12, Node 22, git,
+   make, a C compiler and database clients; most Python and Node projects need nothing more. A
+   project that needs another runtime (Java, Go, Rust, PHP, Ruby, .NET, C++ toolchains, a newer
+   or older version of a language) gets .prat/sandbox/Dockerfile: FROM an official base image
+   with a pinned version (for example eclipse-temurin:21-jdk, golang:1.23-bookworm,
+   rust:1.82-bookworm, php:8.3-cli-bookworm), installing sh, git, socat and ca-certificates plus
+   the toolchain, and nothing secret. PRAT builds it (never you), checks it has sh, git and socat,
+   runs the [sandbox] check commands in it, and runs every later card, gate and environment in
+   it; a build that fails reaches you as a failed gate with the end of the build log, so fix the
+   Dockerfile and finish again. In .prat/project.toml, [sandbox] lists the ecosystems whose
+   package registries setup and gates may reach (python, node, php, ruby, go, rust, java-maven,
+   java-gradle, dotnet, elixir, dart, haskell, perl, r, swift) and check commands that prove the
+   toolchain (["java -version", "mvn -v"]). Keep the image to what the project needs to build,
+   test and run; dependencies of the project itself still install in setup.sh, not the image.
+
 Before PRAT verifies, it deletes everything git ignores in your worktree (.venv, node_modules,
 vendor) and runs setup from that clean state, so prove the same before you finish: run
 `git clean -ffdx -e .prat-logs` and then setup and every gate, and judge each by its exit code,
@@ -146,6 +161,11 @@ start = ["node", "node_modules/vite/bin/vite.js", "--port", "{port}", "--strictP
 env = { API_PORT = "{port:dev}" }               # the port "dev" runs on; started first
 health = "http://127.0.0.1:{port}/"
 checks = ["http://127.0.0.1:{port}/api/health"] # must answer through this one
+
+[sandbox]                        # only when PRAT's default image lacks the runtime
+# dockerfile = ".prat/sandbox/Dockerfile"   # the default path; PRAT builds and checks it
+ecosystems = ["java-maven"]      # package registries setup and gates may reach
+check = ["java -version", "mvn -v"]   # the built image must pass these
 
 [[workspace.database]]           # only when PRAT gave you a database (see below)
 name = "app"
@@ -194,6 +214,12 @@ Situations you will meet, in any language, and how to resolve them:
 - Generated or built files that git still tracks although .gitignore lists them: untrack them in
   an ordinary commit (`git rm --cached`). Setup must never write to .git (no update-index, no
   config, no hooks): in the sandbox the repository's git data is read-only.
+- A missing runtime or tool in the sandbox (`java: not found`, the wrong Go or PHP version, a
+  missing C library). Do not download it in setup.sh: put it in .prat/sandbox/Dockerfile (an
+  official base image at a pinned version, plus sh, git, socat and the tool), add a [sandbox]
+  check that proves it, and name the ecosystem whose registry setup installs from. A build
+  failure comes back as a gate with the build log's last lines: read them, fix the Dockerfile.
+  Allowed bases are official distribution and language images; a FROM outside them is refused.
 - The network. Card commands may run in a sandbox that reaches only the package registries
   (through a proxy) and the card's databases (through relays named prat-db-<port>, or
   host.docker.internal for a running environment). Install with the language's own package

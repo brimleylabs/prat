@@ -30,6 +30,7 @@ from pydantic_settings import (
 
 from prat.domain import Autonomy
 from prat.model_registry import validate_role_map
+from prat.sandbox.ecosystems import DEFAULT_BASE_IMAGES
 
 CONFIG_FILE_NAME = "config.toml"
 DB_FILE_NAME = "prat.db"
@@ -248,6 +249,16 @@ class Settings(BaseSettings):
     # package registries, so setup can install dependencies; every other address stays
     # unreachable. A host matches an entry equal to it or ending in "." plus it. Empty: none.
     sandbox_egress: list[EgressHost] = Field(default_factory=list, max_length=50)
+    # A project's own sandbox image (prat.sandbox.images): whether PRAT builds a project's
+    # .prat/sandbox/Dockerfile, the base images such a file may start from, and how long a build
+    # may take. "ecosystems" lets a project open its package registries ([sandbox] ecosystems)
+    # in addition to sandbox_egress; "none" keeps sandbox_egress as the only list.
+    sandbox_project_images: bool = True
+    sandbox_base_images: list[Annotated[str, Field(max_length=200)]] = Field(
+        default_factory=lambda: list(DEFAULT_BASE_IMAGES), max_length=200
+    )
+    sandbox_build_timeout_seconds: int = Field(default=1800, ge=60, le=4 * 3600)
+    sandbox_project_egress: Literal["none", "ecosystems"] = "ecosystems"
     # Role to model overrides, e.g. {builder = "claude-haiku-5-5"}.
     models: dict[str, str] = Field(default_factory=dict)
     # Role to effort overrides, e.g. {builder = "low"}: how hard a role's model works per step.
@@ -409,6 +420,9 @@ auth_mode = "api_key"
 # network and no credentials (macOS and Linux; build the image with `prat sandbox build`).
 # sandbox = "off"
 # sandbox_image = "prat-sandbox:1"
+# A project that needs other runtimes keeps .prat/sandbox/Dockerfile; PRAT builds and checks it.
+# sandbox_project_images = true
+# sandbox_build_timeout_seconds = 1800
 
 # Web UI (prat serve). Loopback only unless web_allow_remote is true; put TLS in front then.
 # web_host = "127.0.0.1"

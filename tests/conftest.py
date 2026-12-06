@@ -130,7 +130,7 @@ def make_repo(
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8", newline="\n")
     if project_toml is not None:
-        (repo / ".prat").mkdir()
+        (repo / ".prat").mkdir(exist_ok=True)
         (repo / ".prat" / "project.toml").write_text(project_toml, encoding="utf-8", newline="\n")
     git(repo, "add", "-A")
     git(repo, "commit", "-q", "-m", "initial commit")

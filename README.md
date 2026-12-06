@@ -251,6 +251,24 @@ work itself when the step ends. PRAT's own git runs with program-running setting
 checks after every container that nothing planted a `.git` git would trust. If the sandbox
 cannot run, the card fails rather than running the commands on your machine.
 
+**Any language.** PRAT's image carries Python, Node and common build tools. A project that needs
+anything else that runs on Linux (Java, C or C++, Rust, Go, PHP, Ruby, .NET) keeps a Dockerfile at
+`.prat/sandbox/Dockerfile`, which the setup agent writes once it knows the stack:
+
+```toml
+[sandbox]                      # in .prat/project.toml
+ecosystems = ["java-maven"]    # package registries its commands may reach
+check = ["java -version"]      # the image must pass these before any card uses it
+```
+
+PRAT, never the agent, builds it: the Dockerfile must start from an official base image
+(`sandbox_base_images`) and may not ask for the host's network, secrets or insecure mode. PRAT adds
+its own layer, checks the image has `sh`, `git` and `socat` and passes the project's checks, and
+only then tags it, named by its content so an unchanged file is never built twice. Every card,
+gate and environment of the project then runs in it, and a build that fails reaches the card as a
+failed gate with the end of the build log. `prat sandbox show <project>`, `prat sandbox build
+--project <project>`, `prat sandbox images` and `prat sandbox prune` look after the images.
+
 ## Your data, on a branch
 
 <p align="center"><img alt="A card works on its own branch of the code and of the database; approval merges the data, then the code" src="docs/images/prat-data.svg" width="100%"></p>

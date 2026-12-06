@@ -65,7 +65,8 @@ src/prat/
   dolt/              Dolt as PRAT's own store: the managed server, choosing the store, versioning
   workspace/         a card's data: Dolt and Doltgres branches, PostgreSQL copies, checkpoints
   knowledge/         project knowledge: scout, deep scan, librarian, curator, selection, upkeep
-  sandbox/           a card's commands, gates and environments in a container
+  sandbox/           a card's commands, gates and environments in a container; images.py
+                     builds and verifies a project's own image, ecosystems.py its registries
   git/
     runner.py        git wrapper: argument lists only, no prompts, ambient GIT_* stripped
     worktree.py      agent clone, push blocking, worktrees, safety commit, diff stats, merge

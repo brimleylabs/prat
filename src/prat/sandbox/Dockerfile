@@ -1,6 +1,7 @@
 # PRAT's default sandbox image: the common runtimes a project's commands need, plus socat for
-# the database and environment relays. A project can name its own image instead in its
-# project file ([sandbox] image = "..."); that image needs sh, and socat for environments.
+# the database and environment relays. A project that needs other runtimes keeps its own
+# .prat/sandbox/Dockerfile, which PRAT checks, builds and verifies (prat.sandbox.images), or
+# names a ready-made image ([sandbox] image = "..."; it needs sh, git and socat).
 #
 #   prat sandbox build
 FROM node:22.11.0-bookworm-slim AS node

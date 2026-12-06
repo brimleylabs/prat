@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from prat.config import Settings
+    from prat.projects import SandboxSpec
 
 CONTAINER_HOME = "/home/prat"
 # Inside an environment's container, the port the browser's traffic arrives on. A relay
@@ -119,12 +120,24 @@ def for_settings(
     network: bool,
     env: Mapping[str, str] | None = None,
     image: str | None = None,
+    spec: SandboxSpec | None = None,
 ) -> Sandbox | None:
     """The sandbox for ``workdir`` when the installation uses one, else ``None``. Raises
     :class:`SandboxError` when it is configured but cannot run: PRAT never falls back to
-    running the commands on this machine."""
+    running the commands on this machine.
+
+    ``spec``: the project's [sandbox] settings. Its Dockerfile in ``workdir`` (the card's own
+    branch) is built and verified first (prat.sandbox.images), and its ecosystems add their
+    package registries to the egress hosts. ``image`` names a ready-made image instead."""
     if settings.sandbox != "docker":
         return None
+    extra: tuple[str, ...] = ()
+    if spec is not None:
+        from prat.sandbox.images import resolve
+
+        resolved = resolve(settings, spec, workdir)
+        image = image or resolved.image
+        extra = resolved.egress
     chosen = image or settings.sandbox_image
     problem = check(settings.docker_path, chosen)
     if problem is not None:
@@ -140,7 +153,7 @@ def for_settings(
         env=env,
         memory=settings.sandbox_memory,
         cpus=settings.sandbox_cpus,
-        egress=tuple(settings.sandbox_egress),
+        egress=tuple(dict.fromkeys([*settings.sandbox_egress, *extra])),
     )
 
 
@@ -157,13 +170,13 @@ def environment_sandboxes(
     ) -> Sandbox | None:
         from prat.projects import ProjectFileError, parse_spec, project_file_at
 
-        image = None
+        spec = None
         found = project_file_at(base)
         if found is not None:
             with contextlib.suppress(OSError, ProjectFileError):
-                image = parse_spec(found.read_text(encoding="utf-8")).sandbox.image
+                spec = parse_spec(found.read_text(encoding="utf-8")).sandbox
         label = f"{slug}-card-{card_id}" if card_id is not None else f"{slug}-main"
-        return for_settings(settings, name=label, workdir=base, network=False, env=env, image=image)
+        return for_settings(settings, name=label, workdir=base, network=False, env=env, spec=spec)
 
     return factory
 

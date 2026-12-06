@@ -494,15 +494,59 @@ def _clean_patterns(values: list[str]) -> list[str]:
 
 
 class SandboxSpec(BaseModel):
-    """How this project's commands run when the installation uses the sandbox."""
+    """How this project's commands run when the installation uses the sandbox.
+
+    Default: PRAT's own image (Python, Node and build tools). A project that needs other runtimes
+    keeps a Dockerfile, by default .prat/sandbox/Dockerfile, which PRAT checks, builds, verifies
+    and runs every card in (prat.sandbox.images); or it names a ready-made image. ``ecosystems``
+    opens the package registries its commands install from; ``check`` lists commands the built
+    image must pass (``java -version``)."""
 
     model_config = ConfigDict(extra="forbid")
 
-    # A container image with the project's runtimes, e.g. "php:8.3-cli". It needs sh, and
-    # socat for environments. Default: PRAT's own image (Python, Node and build tools).
+    # A ready-made container image, e.g. "php:8.3-cli". It needs sh, and socat for environments.
     image: (
         Annotated[str, Field(max_length=200, pattern=r"^[A-Za-z0-9][A-Za-z0-9._/:@-]*$")] | None
     ) = None
+    # The project's own Dockerfile, relative to the repository (default .prat/sandbox/Dockerfile
+    # when that file exists). Its folder is the build context.
+    dockerfile: (
+        Annotated[str, Field(max_length=200, pattern=r"^[A-Za-z0-9_][A-Za-z0-9._/-]*$")] | None
+    ) = None
+    # Package ecosystems the project installs from (prat.sandbox.ecosystems): their registries
+    # are reachable from the card's containers through the egress proxy.
+    ecosystems: list[Annotated[str, Field(max_length=30)]] = Field(
+        default_factory=list, max_length=10
+    )
+    # Commands a built image must pass before any card uses it, e.g. "java -version".
+    check: list[Annotated[str, Field(min_length=1, max_length=300)]] = Field(
+        default_factory=list, max_length=10
+    )
+
+    @field_validator("dockerfile")
+    @classmethod
+    def _inside(cls, value: str | None) -> str | None:
+        if value is not None and (value.startswith("/") or ".." in value.split("/")):
+            raise ValueError("the Dockerfile must be a path inside the repository")
+        return value
+
+    @field_validator("ecosystems")
+    @classmethod
+    def _known(cls, values: list[str]) -> list[str]:
+        from prat.sandbox.ecosystems import ECOSYSTEMS
+
+        unknown = [v for v in values if v not in ECOSYSTEMS]
+        if unknown:
+            raise ValueError(
+                f"unknown ecosystem {', '.join(unknown)}; known: {', '.join(sorted(ECOSYSTEMS))}"
+            )
+        return values
+
+    @model_validator(mode="after")
+    def _one_source(self) -> SandboxSpec:
+        if self.image and self.dockerfile:
+            raise ValueError("name either an image or a dockerfile, not both")
+        return self
 
 
 class CrewSpec(BaseModel):
