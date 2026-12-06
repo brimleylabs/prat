@@ -19,6 +19,8 @@ dependencies = [
     "rich>=13",
     "claude-agent-sdk>=0.2.180",
     "fastapi>=0.115",
+    # 1.46.0 made get_logger arguments keyword-only, which breaks FastAPI's request telemetry (every request 500s)
+    "opentelemetry-api<1.46",
     "jinja2>=3.1",
     "uvicorn>=0.30",
     # prat mission: mission control in the terminal.
