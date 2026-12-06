@@ -372,6 +372,7 @@ def create_app(
     from prat.web.routes_improve import router as improve_router
     from prat.web.routes_knowledge import router as knowledge_router
     from prat.web.routes_mission import router as mission_router
+    from prat.web.routes_newproject import router as newproject_router
     from prat.web.routes_pages import router as pages_router
     from prat.web.routes_rhythm import router as rhythm_router
     from prat.web.routes_stream import router as stream_router
@@ -387,6 +388,7 @@ def create_app(
     app.include_router(rhythm_router)
     app.include_router(mission_router)
     app.include_router(crew_router)
+    app.include_router(newproject_router)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
     @app.exception_handler(StarletteHTTPException)

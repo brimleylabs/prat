@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Start a new project{% endblock %}
+{% macro err(name) %}{% if errors.get(name) %}<p class="field-error" id="{{ name }}-error">{{ icon('alert', 14) }}{{ errors[name] }}</p>{% endif %}{% endmacro %}
+{% block content %}
+<div class="container">
+  <div class="form-shell">
+    <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/projects">Projects</a><span aria-hidden="true">/</span><span aria-current="page">Start a new project</span></nav>
+    <div class="page-head tight">
+      <div>
+        <h1 class="page-title">Start a new project</h1>
+        <p class="page-sub">Describe the idea. PRAT's architect studies the projects it already works on and proposes how to build it: the stack, the parts, the data, how it connects to your other apps, and the milestones. Nothing is created until you approve the proposal.</p>
+      </div>
+    </div>
+    <ol class="np-steps" aria-label="How it works">
+      <li class="is-current"><span>1</span>Describe the idea</li>
+      <li><span>2</span>Review the proposal</li>
+      <li><span>3</span>Approve: repository and cards are created</li>
+      <li><span>4</span>Agents build it, card by card</li>
+    </ol>
+    <form class="panel form" method="post" action="/newprojects" novalidate>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      <div class="panel-body form-grid">
+        <div class="field">
+          <label for="title">Working title</label>
+          <input id="title" name="title" type="text" required autofocus maxlength="120" autocomplete="off" value="{{ form.get('title', '') }}" placeholder="Signup source tracker">
+        </div>
+        <div class="field">
+          <label for="idea">The idea</label>
+          <textarea id="idea" name="idea" rows="7" required aria-describedby="idea-help{% if errors.get('idea') %} idea-error{% endif %}" {% if errors.get('idea') %}aria-invalid="true"{% endif %} placeholder="What it does, the problem it solves, and what a good first version looks like.">{{ form.get('idea', '') }}</textarea>
+          <p class="help" id="idea-help">Plain words are best. Mention the data it needs and the apps it should read from or write to.</p>
+          {{ err('idea') }}
+        </div>
+        <div class="field">
+          <label for="users">Who uses it <span class="optional">optional</span></label>
+          <input id="users" name="users" type="text" autocomplete="off" value="{{ form.get('users', '') }}" placeholder="The audience team, a few times a day">
+        </div>
+        <div class="field">
+          <label for="constraints">Constraints <span class="optional">optional</span></label>
+          <textarea id="constraints" name="constraints" rows="3" placeholder="Must, must not, deadlines, things it must never touch.">{{ form.get('constraints', '') }}</textarea>
+        </div>
+        {% if clients %}
+        <div class="field">
+          <label for="client">Client</label>
+          <select id="client" name="client" class="select">
+            <option value="">No client</option>
+            {% for c in clients %}<option value="{{ c.slug }}" {% if c.slug == form.get('client', '') %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+          </select>
+        </div>
+        {% endif %}
+        {% if house_stack %}
+        <div class="callout tone-info compact">{{ icon('info', 16) }}<div><p class="callout-title">House stack</p><p>{{ house_stack }}</p><p class="callout-note">The architect follows this unless the idea truly needs something else, and then says why.</p></div></div>
+        {% endif %}
+      </div>
+      <div class="panel-foot form-row end">
+        <div class="form-actions">
+          <a class="btn btn-ghost" href="/projects">Cancel</a>
+          <button type="submit" class="btn btn-primary">Ask the architect{{ icon('arrow-right', 14) }}</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

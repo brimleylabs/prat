@@ -1,0 +1,179 @@
+"""New projects: idea, the architect's proposal, changes, approval, repository, cards."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from prat import newproject, store
+from prat.config import Settings
+from prat.db import Database
+from prat.domain import CardKind, CardStatus
+from prat.runtime import FakeRuntime
+
+
+def proposal_json(**changes: Any) -> dict[str, Any]:
+    data: dict[str, Any] = {
+        "name": "Signup Tracker",
+        "slug": "signup-tracker",
+        "summary": "Tracks newsletter signups by source.",
+        "users": "The audience team.",
+        "stack": {
+            "language": "Python 3.12",
+            "framework": "FastAPI",
+            "database": "PostgreSQL",
+            "frontend": "Jinja and HTMX",
+            "hosting": "One VM",
+            "reason": "The house stack.",
+        },
+        "ecosystem_fit": "Built like the other web apps.",
+        "components": [{"name": "web", "responsibility": "pages and API"}],
+        "data": [{"name": "signups", "fields": "id, email, source", "notes": ""}],
+        "integrations": [{"system": "crm", "direction": "reads", "how": "its export API"}],
+        "diagram": "```mermaid\nflowchart LR\n  web --> db\n```",
+        "risks": ["source attribution is fuzzy"],
+        "open_questions": [{"question": "Which sources?", "assumption": "all of them"}],
+        "milestones": [
+            {
+                "title": "Foundation",
+                "goal": "FastAPI skeleton with a health page.",
+                "acceptance_criteria": "health answers",
+                "complexity": "low",
+            },
+            {
+                "title": "Signup import",
+                "goal": "Import signups.",
+                "complexity": "medium",
+                "depends_on": [],
+            },
+            {
+                "title": "Reports",
+                "goal": "Source reports.",
+                "complexity": "high",
+                "depends_on": [1, 7],
+            },
+        ],
+    }
+    data.update(changes)
+    return data
+
+
+def test_parse_normalises_and_links_milestones_to_the_foundation() -> None:
+    parsed = newproject.parse_proposal("Here you go:\n" + json.dumps(proposal_json()) + "\nDone.")
+    assert parsed["slug"] == "signup-tracker"
+    assert parsed["diagram"] == "flowchart LR\n  web --> db"
+    deps = [m["depends_on"] for m in parsed["milestones"]]
+    # Every later milestone depends on the foundation; forward or unknown indexes are dropped.
+    assert deps == [[], [0], [0, 1]]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "no json at all",
+        json.dumps(proposal_json(milestones=[{"title": "One", "goal": "only one"}])),
+        json.dumps(proposal_json(name="", slug="")),
+        json.dumps(
+            proposal_json(milestones=[{"title": "A", "goal": ""}, {"title": "B", "goal": "x"}])
+        ),
+    ],
+)
+def test_parse_refuses_unusable_proposals(bad: str) -> None:
+    with pytest.raises(newproject.NewProjectError):
+        newproject.parse_proposal(bad)
+
+
+def test_start_needs_a_real_description(settings: Settings) -> None:
+    with pytest.raises(newproject.NewProjectError):
+        newproject.start(settings.home, title="X", idea="too short")
+    p = newproject.start(
+        settings.home, title="Tracker", idea="Track signups by source for the team."
+    )
+    assert p.status == "drafting" and newproject.get(settings.home, p.id).title == "Tracker"
+    with pytest.raises(newproject.NewProjectError):
+        newproject.get(settings.home, "../../etc")
+
+
+def test_ecosystem_text_names_the_house_stack_and_neighbours(
+    settings: Settings, db: Database, project: Any
+) -> None:
+    with db.session() as session:
+        neighbours = newproject.ecosystem(store.list_projects(session))
+    text = newproject.ecosystem_text(neighbours, "Python with FastAPI")
+    assert "Python with FastAPI" in text and project.slug in text
+
+
+def run_draft(settings: Settings, db: Database, pid: str, reply: dict[str, Any] | str) -> Any:
+    text = reply if isinstance(reply, str) else json.dumps(reply)
+    runtime = FakeRuntime([{"op": "finish", "message": text}], state_dir=settings.home / "fake")
+    return asyncio.run(newproject.draft_for(settings, db, runtime, pid))
+
+
+def test_draft_revise_and_create(settings: Settings, db: Database, tmp_path: Path) -> None:
+    settings.projects_dir = tmp_path / "projects"
+    p = newproject.start(
+        settings.home, title="Tracker", idea="Track signups by source for the team."
+    )
+    p = run_draft(settings, db, p.id, "I could not decide")
+    assert p.status == "failed" and p.error
+    p = newproject.retry(settings.home, p.id)
+    p = run_draft(settings, db, p.id, proposal_json())
+    assert p.status == "proposed" and p.slug == "signup-tracker"
+
+    p = newproject.ask_for_changes(settings.home, p.id, "Call it Signup Ledger")
+    assert "Call it Signup Ledger" in newproject.architect_prompt(p)
+    p = run_draft(settings, db, p.id, proposal_json(name="Signup Ledger", slug="signup-ledger"))
+    assert p.status == "proposed" and p.slug == "signup-ledger"
+
+    p = newproject.create_for(settings, db, p.id)
+    assert p.status == "created", p.error
+    repo = settings.projects_dir / "signup-ledger"
+    architecture = (repo / "docs" / "ARCHITECTURE.md").read_text()
+    assert "```mermaid" in architecture and "Signup import" in architecture
+    assert ".venv/" in (repo / ".gitignore").read_text()
+    log = subprocess.run(
+        ["git", "-C", str(repo), "log", "--format=%ae %s"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert log.startswith("agent@prat.invalid Signup Ledger: the approved architecture")
+    with db.session() as session:
+        project = store.get_project(session, "signup-ledger")
+        cards = {c.id: c for c in store.list_cards(session, project)}
+        foundation, imports, reports = (cards[i] for i in p.cards)
+        assert foundation.kind is CardKind.SETUP and foundation.status is CardStatus.READY
+        assert "docs/ARCHITECTURE.md" in foundation.goal and "FastAPI skeleton" in foundation.goal
+        assert imports.depends_on == [foundation.id] and imports.kind is CardKind.CHANGE
+        assert reports.depends_on == [foundation.id, imports.id]
+        assert reports.kind is CardKind.EPIC
+
+    with pytest.raises(newproject.NewProjectError):
+        newproject.create_for(settings, db, p.id)  # created once only
+
+
+def test_create_failure_returns_to_proposed_with_the_reason(
+    settings: Settings, db: Database, tmp_path: Path
+) -> None:
+    settings.projects_dir = tmp_path / "projects"
+    settings.new_project_remote = ["false"]
+    p = newproject.start(
+        settings.home, title="Tracker", idea="Track signups by source for the team."
+    )
+    p = run_draft(settings, db, p.id, proposal_json())
+    p = newproject.create_for(settings, db, p.id)
+    assert p.status == "proposed" and "making its remote failed" in p.error
+    with db.session() as session, pytest.raises(store.NotFound):
+        store.get_project(session, "signup-tracker")
+
+
+def test_decline(settings: Settings) -> None:
+    p = newproject.start(
+        settings.home, title="Tracker", idea="Track signups by source for the team."
+    )
+    assert newproject.decline(settings.home, p.id, "not now").status == "declined"

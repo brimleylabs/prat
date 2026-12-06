@@ -1097,3 +1097,29 @@ a.fact:hover { color: var(--text); }
 .crew-say textarea { width: 100%; }
 .crew-episodes li { margin-bottom: 8px; }
 .small { font-size: 0.875rem; }
+
+/* New projects --------------------------------------------------------------------- */
+
+.np-steps { list-style: none; display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0 0 20px; padding: 0; font-size: 13px; color: var(--text-faint); }
+.np-steps li { display: inline-flex; align-items: center; gap: 8px; }
+.np-steps li span { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--border-strong); font-size: 12px; font-variant-numeric: tabular-nums; }
+.np-steps li.is-current { color: var(--text); font-weight: 600; }
+.np-steps li.is-current span { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.np-steps li.is-done span { background: var(--ok-bg); border-color: var(--ok); color: var(--ok); }
+.np-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: 20px; align-items: start; }
+.np-main, .np-side { display: grid; gap: 20px; min-width: 0; }
+@media (max-width: 900px) { .np-grid { grid-template-columns: minmax(0, 1fr); } }
+.np-milestones { list-style: none; display: grid; gap: 14px; margin: 0; }
+.np-milestones li { display: grid; gap: 6px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+.np-milestones li:last-child { border-bottom: 0; padding-bottom: 0; }
+.np-m-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.np-m-num { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--neutral-bg); color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.np-list { list-style: none; display: grid; gap: 10px; margin: 0; }
+.np-decide .form { display: grid; gap: 8px; }
+.np-decide hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
+.np-decide .help { margin-bottom: 10px; }
+.np-decline { margin-top: 10px; }
+.newproject-list { margin-bottom: 20px; }
+.np-main .panel-body h3.small { margin: 16px 0 6px; }
+.np-main .panel-body h3.small:first-child { margin-top: 0; }
+.np-main .kv + .help { margin-top: 10px; }

@@ -7,8 +7,30 @@
       <h1 class="page-title">Projects</h1>
       <p class="page-sub">{% if client_name %}{{ client_name }}'s repositories{% else %}Repositories PRAT works on{% endif %}. Agents never run in your checkout; PRAT keeps its own clone and never pushes from it.</p>
     </div>
-    <a class="btn btn-primary" href="/projects/new">{{ icon('plus') }}Add project</a>
+    <div class="form-actions">
+      <a class="btn" href="/projects/new">{{ icon('plus') }}Add existing repository</a>
+      <a class="btn btn-primary" href="/newprojects/new">{{ icon('plus') }}Start a new project</a>
+    </div>
   </div>
+  {% if proposals %}
+  <section class="panel newproject-list" aria-labelledby="np-h">
+    <header class="panel-head"><h2 id="np-h">New projects in the works</h2></header>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th scope="col">Idea</th><th scope="col">Status</th><th scope="col">Updated</th></tr></thead>
+        <tbody>
+          {% for np in proposals %}
+          <tr>
+            <td><a href="/newprojects/{{ np.id }}">{{ np.name }}</a></td>
+            <td><span class="badge {{ 'tone-accent' if np.status == 'proposed' else ('tone-bad' if np.status == 'failed' else '') }}">{{ {'drafting': 'architect drafting', 'proposed': 'waiting for you', 'approved': 'creating', 'failed': 'needs attention'}[np.status] }}</span></td>
+            <td class="muted">{{ clock(np.updated_at) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
   {% if rows %}
   <ul class="project-list">
     {% for row in rows %}

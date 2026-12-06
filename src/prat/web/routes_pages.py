@@ -326,12 +326,30 @@ async def usage(request: Request, days: int = 30) -> Response:
 # Projects ---------------------------------------------------------------------------------
 
 
+def _clock(t: float) -> str:
+    import time
+
+    return time.strftime("%b %d %H:%M", time.localtime(t))
+
+
 @router.get("/projects")
 async def projects(request: Request) -> Response:
     ctx = web_context(request)
     with ctx.db.session() as session:
         rows = data.load_projects(session, active_client(request, session))
-    return render(request, "projects.html", {"rows": rows}, nav="projects")
+    from prat import newproject
+
+    proposals = [
+        p
+        for p in newproject.all_proposals(ctx.settings.home)
+        if p.status in ("drafting", "proposed", "approved", "failed")
+    ]
+    return render(
+        request,
+        "projects.html",
+        {"rows": rows, "proposals": proposals, "clock": _clock},
+        nav="projects",
+    )
 
 
 @router.get("/projects/new")

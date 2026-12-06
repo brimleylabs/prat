@@ -207,6 +207,14 @@ class Settings(BaseSettings):
     git_author_email: str = "agent@prat.invalid"
     # Projects added from a repository link are cloned here (default: ~/prat-projects), each
     # next to its agent clone.
+    # New projects (prat.newproject). The house stack: what new applications are built with, in
+    # plain words the architect follows unless an idea truly needs something else.
+    new_project_stack: str = ""
+    # A command run in a new project's repository after its first commit to make and link its
+    # remote, with {slug}, {name} and {path} filled in, for example
+    # ["gh", "repo", "create", "you/{slug}", "--private", "--source", ".", "--push"].
+    # Unset: the repository stays local to this machine.
+    new_project_remote: list[str] | None = None
     projects_dir: Path | None = None
     # A Doltgres server (Postgres protocol) PRAT may create project databases on, for example
     # postgresql+psycopg://postgres:...@127.0.0.1:5480/postgres. The setup agent is offered a

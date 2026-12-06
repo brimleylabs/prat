@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}{{ p.name }}{% endblock %}
+{% block content %}
+<div class="container" id="np-page" {% if p.status in ('drafting', 'approved') %}hx-get="/newprojects/{{ p.id }}" hx-trigger="every 4s" hx-select="#np-page" hx-target="#np-page" hx-swap="outerHTML"{% endif %}>
+  <nav class="breadcrumb" aria-label="Breadcrumb"><a href="/projects">Projects</a><span aria-hidden="true">/</span><span aria-current="page">New project</span></nav>
+  <div class="page-head">
+    <div>
+      <h1 class="page-title">{{ p.name }}</h1>
+      <p class="page-sub">From the idea "{{ p.title }}"{% if p.client %} for {{ p.client }}{% endif %}. Architect cost so far ${{ '%.2f'|format(p.cost_usd) }}.</p>
+    </div>
+    {% set label = {'drafting': 'Architect drafting', 'proposed': 'Waiting for your decision', 'approved': 'Creating', 'created': 'Created', 'declined': 'Declined', 'failed': 'Needs attention'}[p.status] %}
+    <span class="badge {{ 'tone-accent' if p.status == 'proposed' else ('tone-ok' if p.status == 'created' else ('tone-bad' if p.status == 'failed' else '')) }}">{{ label }}</span>
+  </div>
+
+  <ol class="np-steps" aria-label="Progress">
+    <li class="is-done"><span>1</span>Idea</li>
+    <li class="{{ 'is-current' if p.status in ('drafting', 'proposed', 'failed') else 'is-done' }}"><span>2</span>Proposal{% if feedback %} (revision {{ feedback|length + 1 }}){% endif %}</li>
+    <li class="{{ 'is-current' if p.status == 'approved' else ('is-done' if p.status == 'created' else '') }}"><span>3</span>Repository and cards</li>
+    <li class="{{ 'is-current' if p.status == 'created' else '' }}"><span>4</span>Agents build it</li>
+  </ol>
+
+  {% if p.status == 'drafting' %}
+  <div class="callout tone-info" role="status"><span class="spinner" aria-hidden="true"></span><div><p class="callout-title">The architect is {{ 'revising the proposal' if feedback else 'reading your projects and drafting the proposal' }}</p><p>This usually takes a few minutes. The page updates by itself.</p></div></div>
+  {% endif %}
+  {% if p.error %}
+  <div class="callout tone-bad" role="alert">{{ icon('alert', 18) }}<div><p class="callout-title">Something went wrong</p><p class="pre">{{ p.error }}</p>
+    {% if p.status == 'failed' %}<form method="post" action="/newprojects/{{ p.id }}/retry"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn btn-sm" type="submit">Draft again</button></form>{% endif %}
+  </div></div>
+  {% endif %}
+  {% if p.status == 'created' %}
+  <div class="callout tone-ok">{{ icon('check', 18) }}<div><p class="callout-title">Project {{ p.project }} created</p><p>The foundation card builds the skeleton; the milestone cards start as the cards they depend on land.</p><p><a class="btn btn-sm btn-primary" href="/board?project={{ p.project }}">{{ icon('board', 14) }}Open its board</a></p></div></div>
+  {% endif %}
+
+  {% if plan %}
+  <div class="np-grid">
+    <div class="np-main">
+      <section class="panel" aria-labelledby="np-summary">
+        <header class="panel-head"><h2 id="np-summary">What it is</h2></header>
+        <div class="panel-body prose">
+          <p>{{ plan.summary }}</p>
+          {% if plan.users %}<p><strong>Who uses it:</strong> {{ plan.users }}</p>{% endif %}
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="np-stack">
+        <header class="panel-head"><h2 id="np-stack">Stack</h2></header>
+        <div class="panel-body">
+          <dl class="kv">
+            {% for key, name in [('language', 'Language'), ('framework', 'Framework'), ('database', 'Database'), ('frontend', 'Frontend'), ('hosting', 'Hosting')] %}{% if plan.stack[key] %}<div><dt>{{ name }}</dt><dd>{{ plan.stack[key] }}</dd></div>{% endif %}{% endfor %}
+          </dl>
+          {% if plan.stack.reason %}<p class="help">Why: {{ plan.stack.reason }}</p>{% endif %}
+          {% if plan.ecosystem_fit %}<h3 class="small">How it fits your other projects</h3><p>{{ plan.ecosystem_fit }}</p>{% endif %}
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="np-milestones">
+        <header class="panel-head"><h2 id="np-milestones">Milestones</h2><span class="muted small">each becomes a card</span></header>
+        <ol class="np-milestones panel-body">
+          {% for m in plan.milestones %}
+          <li>
+            <div class="np-m-head"><span class="np-m-num">{{ loop.index }}</span><strong>{{ m.title }}</strong>
+              <span class="chip">{{ m.complexity }}{% if m.complexity == 'high' %}, split into parts{% endif %}</span>
+              {% if loop.first %}<span class="chip">foundation: setup agent</span>{% elif m.depends_on %}<span class="muted small">after {% for d in m.depends_on %}{{ d + 1 }}{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+            </div>
+            <p>{{ m.goal }}</p>
+            {% if m.acceptance_criteria %}<details><summary class="small">Acceptance criteria</summary><p class="pre small">{{ m.acceptance_criteria }}</p></details>{% endif %}
+          </li>
+          {% endfor %}
+        </ol>
+      </section>
+
+      {% if plan.components or plan.data or plan.integrations %}
+      <section class="panel" aria-labelledby="np-parts">
+        <header class="panel-head"><h2 id="np-parts">Parts, data and connections</h2></header>
+        <div class="panel-body">
+          {% if plan.components %}<h3 class="small">Components</h3><ul class="np-list">{% for c in plan.components %}<li><strong>{{ c.name }}</strong>: {{ c.responsibility }}</li>{% endfor %}</ul>{% endif %}
+          {% if plan.data %}<h3 class="small">Data</h3><div class="table-wrap"><table class="table"><thead><tr><th scope="col">Entity</th><th scope="col">Key fields</th><th scope="col">Notes</th></tr></thead><tbody>{% for d in plan.data %}<tr><td>{{ d.name }}</td><td class="mono small">{{ d.fields }}</td><td>{{ d.notes }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+          {% if plan.integrations %}<h3 class="small">Connections to other systems</h3><div class="table-wrap"><table class="table"><thead><tr><th scope="col">System</th><th scope="col">Direction</th><th scope="col">How</th></tr></thead><tbody>{% for i in plan.integrations %}<tr><td>{{ i.system }}</td><td>{{ i.direction }}</td><td>{{ i.how }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+          {% if plan.diagram %}<details><summary class="small">Diagram (Mermaid; it renders in docs/ARCHITECTURE.md on GitHub)</summary><pre class="code-block">{{ plan.diagram }}</pre></details>{% endif %}
+        </div>
+      </section>
+      {% endif %}
+    </div>
+
+    <aside class="np-side">
+      {% if plan.open_questions %}
+      <section class="panel" aria-labelledby="np-q">
+        <header class="panel-head"><h2 id="np-q">Open questions</h2></header>
+        <ul class="panel-body np-list">{% for q in plan.open_questions %}<li><strong>{{ q.question }}</strong><br><span class="muted small">Assumed meanwhile: {{ q.assumption }}</span></li>{% endfor %}</ul>
+      </section>
+      {% endif %}
+      {% if plan.risks %}
+      <section class="panel" aria-labelledby="np-r">
+        <header class="panel-head"><h2 id="np-r">Risks</h2></header>
+        <ul class="panel-body np-list">{% for r in plan.risks %}<li>{{ r }}</li>{% endfor %}</ul>
+      </section>
+      {% endif %}
+
+      {% if p.status == 'proposed' %}
+      <section class="panel np-decide" aria-labelledby="np-d">
+        <header class="panel-head"><h2 id="np-d">Your decision</h2></header>
+        <div class="panel-body">
+          <form method="post" action="/newprojects/{{ p.id }}/revise" class="form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label for="feedback">Ask for changes</label>
+            <textarea id="feedback" name="feedback" rows="4" placeholder="Answer the open questions, change the stack, add or drop a milestone."></textarea>
+            <button class="btn" type="submit">Send to the architect</button>
+          </form>
+          <hr>
+          <form method="post" action="/newprojects/{{ p.id }}/approve">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <p class="help">Approving creates the repository <span class="mono">{{ plan.slug }}</span>{% if remote %} and its remote{% else %} on this machine (no remote is configured){% endif %}, registers the project and files {{ plan.milestones|length }} cards. The foundation card starts at once.</p>
+            <button class="btn btn-primary" type="submit">{{ icon('check', 14) }}Approve and create</button>
+          </form>
+          <form method="post" action="/newprojects/{{ p.id }}/decline" class="np-decline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button class="btn btn-ghost btn-sm" type="submit">Decline</button>
+          </form>
+        </div>
+      </section>
+      {% endif %}
+
+      <section class="panel" aria-labelledby="np-h">
+        <header class="panel-head"><h2 id="np-h">History</h2></header>
+        <ul class="panel-body np-list small">{% for h in p.history|reverse %}<li><span class="muted">{{ h.by }}, {{ h.kind }}:</span> {{ h.text[:300] }}</li>{% endfor %}</ul>
+      </section>
+    </aside>
+  </div>
+  {% else %}
+  <section class="panel"><header class="panel-head"><h2>The idea</h2></header><div class="panel-body prose"><p>{{ p.idea }}</p>{% if p.users %}<p><strong>Who uses it:</strong> {{ p.users }}</p>{% endif %}{% if p.constraints %}<p><strong>Constraints:</strong> {{ p.constraints }}</p>{% endif %}</div></section>
+  {% endif %}
+</div>
+{% endblock %}
