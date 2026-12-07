@@ -443,6 +443,15 @@ def loadout_skill_names(skill_dirs: Sequence[Path]) -> list[str]:
 READ_ONLY_PRAT_TOOLS = frozenset({"query_database", "job_status"})
 
 
+def foreground_helper(name: str, tool_input: Any) -> dict[str, Any] | None:
+    """A helper always runs in the foreground: the lead's call returns the helper's answer, so
+    the lead cannot end its run while helpers still work (a background helper outlived run 72
+    and its work was cut off). Several helper calls in one message still run in parallel."""
+    if name not in HELPER_TOOLS or not isinstance(tool_input, Mapping):
+        return None
+    return {**tool_input, "run_in_background": False}
+
+
 def crew_env(task: AgentTask) -> dict[str, str]:
     env: dict[str, str] = {}
     if TOOL_TASKS in task.allowed_tools:
@@ -824,6 +833,8 @@ class ClaudeRuntime:
                     "permissionDecisionReason": decision.reason,
                 }
                 rewritten = sandboxed_input(name, data.get("tool_input"), task.shell)
+                if rewritten is None:
+                    rewritten = foreground_helper(name, data.get("tool_input"))
                 if rewritten is not None:
                     allowed["updatedInput"] = rewritten
                 return cast(HookJSONOutput, {"hookSpecificOutput": allowed})

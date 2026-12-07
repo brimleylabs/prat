@@ -390,3 +390,13 @@ def test_long_instructions_move_to_the_opening_message_on_windows() -> None:
     # Short instructions, and any length off Windows, stay where they were.
     assert fit_instructions("Be brief.", "Do it.", windows=True) == ("Be brief.", "Do it.")
     assert fit_instructions(long, "Do it.", windows=False) == (long, "Do it.")
+
+
+def test_helpers_always_run_in_the_foreground() -> None:
+    from prat.runtime.claude import foreground_helper
+
+    assert foreground_helper("Agent", {"prompt": "x", "run_in_background": True}) == {
+        "prompt": "x",
+        "run_in_background": False,
+    }
+    assert foreground_helper("Bash", {"command": "ls"}) is None
