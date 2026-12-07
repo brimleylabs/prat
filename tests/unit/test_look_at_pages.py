@@ -5,17 +5,26 @@ from __future__ import annotations
 import asyncio
 import subprocess
 from pathlib import Path
+from typing import Any
 
 from prat.engine import agent_tools
 from prat.engine.orchestrator import _copy_pictures
+from prat.runtime.base import PratTool
 
 
-def _tool(ctx: agent_tools.ToolContext) -> agent_tools.PratTool:
+def _tool(ctx: agent_tools.ToolContext) -> PratTool:
     return next(t for t in agent_tools.build(ctx) if t.name == "look_at_pages")
 
 
+def _call(tool: PratTool, args: dict[str, Any]) -> str:
+    async def go() -> str:
+        return await tool.handler(args)
+
+    return asyncio.run(go())
+
+
 def _ctx(tmp_path: Path, look: object = None) -> agent_tools.ToolContext:
-    records: list[tuple[str, dict]] = []
+    records: list[tuple[str, dict[str, Any]]] = []
     return agent_tools.ToolContext(
         home=tmp_path, project="app", card_id=1, run_id=1, agent="builder",
         record=lambda kind, data: records.append((kind, data)), live=lambda k, v: None,
@@ -24,7 +33,7 @@ def _ctx(tmp_path: Path, look: object = None) -> agent_tools.ToolContext:
 
 
 def test_without_screens_the_tool_says_so(tmp_path: Path) -> None:
-    answer = asyncio.run(_tool(_ctx(tmp_path)).handler({}))
+    answer = _call(_tool(_ctx(tmp_path)), {})
     assert "no [screens]" in answer
 
 
@@ -32,7 +41,7 @@ def test_the_tool_returns_what_the_look_found(tmp_path: Path) -> None:
     async def look() -> str:
         return "2 screenshots in .prat-screens/"
 
-    assert asyncio.run(_tool(_ctx(tmp_path, look)).handler({})).startswith("2 screenshots")
+    assert _call(_tool(_ctx(tmp_path, look)), {}).startswith("2 screenshots")
 
 
 def test_pictures_land_in_the_worktree_and_stay_out_of_git(tmp_path: Path) -> None:
@@ -59,9 +68,9 @@ def test_reporting_a_finished_milestone_saves_a_checkpoint(tmp_path: Path) -> No
     ctx = _ctx(tmp_path)
     ctx.checkpoint = checkpoint
     tool = next(t for t in agent_tools.build(ctx) if t.name == "report_progress")
-    answer = asyncio.run(tool.handler({"phase": "Core experience", "done": 2, "total": 5}))
+    answer = _call(tool, {"phase": "Core experience", "done": 2, "total": 5})
     assert saved == ["Core experience"] and "saved your work" in answer
-    asyncio.run(tool.handler({"phase": "starting", "done": 0, "total": 5}))
+    _call(tool, {"phase": "starting", "done": 0, "total": 5})
     assert saved == ["Core experience"]  # nothing finished yet: no checkpoint
 
 
