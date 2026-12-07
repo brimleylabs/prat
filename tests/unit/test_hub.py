@@ -44,6 +44,7 @@ class FakeHub:
         self.heartbeat_status = 200
         self.approvals: list[dict[str, Any]] = []
         self.failures = 0  # answer 500 this many times first
+        self.resume: list[str] = []
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else None
@@ -54,7 +55,9 @@ class FakeHub:
             return httpx.Response(500)
         path = request.url.path.removeprefix("/api/v1")
         if path == "/runner/work":
-            return httpx.Response(200, json={"cards": self.cards, "triage": self.triage})
+            return httpx.Response(
+                200, json={"cards": self.cards, "triage": self.triage, "resume": self.resume}
+            )
         if path.endswith("/claim"):
             return httpx.Response(self.claim_status)
         if path.endswith("/events"):
@@ -606,7 +609,7 @@ def test_the_client_retries_server_errors_with_backoff(hub: FakeHub) -> None:
     sleeps: list[float] = []
     hub.failures = 2
     client = hub.client(sleep=sleeps.append, backoff=0.5)
-    assert client.work() == {"cards": [], "triage": []}
+    assert client.work() == {"cards": [], "triage": [], "resume": []}
     assert sleeps == [0.5, 1.0]
 
 
@@ -749,3 +752,23 @@ def test_a_rework_run_after_review_walks_the_hub_card_back_to_building() -> None
     assert sync._path("in_review", "building") == ["sent_back", "building"]
     assert sync._path(None, "building") == ["building"]
     assert sync._path("sent_back", "building") == ["building"]
+
+
+async def test_a_failed_card_resumed_on_the_hub_is_queued_again_and_acknowledged(
+    linked: Settings, db: Database, hub: FakeHub
+) -> None:
+    hub.cards = [hub_card()]
+    await run_sync(linked, db, hub)
+    card_id = local_card(db)
+    move(db, card_id, CardStatus.READY, CardStatus.RUNNING, CardStatus.FAILED)
+    hub.resume = ["hc-7"]
+    report = await run_sync(linked, db, hub)
+    assert report.ready == [card_id] and report.resumed == [card_id] and not report.problems
+    with db.session() as session:
+        assert store.get_card(session, card_id).status == CardStatus.READY
+    assert hub.posts("/resumed") == [{"note": "queued again"}]
+
+    move(db, card_id, CardStatus.RUNNING)
+    report = await run_sync(linked, db, hub)  # already running: nothing queued, still answered
+    assert report.ready == []
+    assert hub.posts("/resumed")[-1] == {"note": "not queued: the card is running here"}

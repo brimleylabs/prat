@@ -148,6 +148,10 @@ class HubClient:
     def event(self, hub_card_id: str, to_status: str, detail: str = "") -> None:
         self._ok("POST", f"/cards/{hub_card_id}/events", {"to_status": to_status, "detail": detail})
 
+    def resumed(self, hub_card_id: str, note: str = "") -> None:
+        """Tell the hub a resume request was picked up, which clears it."""
+        self._ok("POST", f"/cards/{hub_card_id}/resumed", {"note": note[:500]})
+
     def packet(self, hub_card_id: str, packet: dict[str, Any]) -> None:
         self._ok("POST", f"/cards/{hub_card_id}/packet", packet)
 

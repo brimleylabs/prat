@@ -65,6 +65,8 @@ class SyncReport:
     ignored: int = 0
     # Local ids of cards created ready by this pass: the server queues them at once.
     ready: list[int] = field(default_factory=list)
+    # Local ids of cards a person asked to build again on the hub (they are in ``ready`` too).
+    resumed: list[int] = field(default_factory=list)
     # Local ids of cards cancelled on the hub: the server stops and cancels them here.
     cancelled: list[int] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
@@ -175,7 +177,33 @@ def _pull(settings: Settings, db: Database, client: HubClient, report: SyncRepor
             report.created += 1
             if link.auto_ready:
                 report.ready.append(card.id)
+    for hub_card_id in work.get("resume") or []:
+        _resume(db, client, str(hub_card_id), report)
     return [t for t in work.get("triage") or [] if isinstance(t, dict)]
+
+
+# Local states a resume request puts back in the queue; the run continues from the saved work.
+RESUMABLE = (CardStatus.FAILED, CardStatus.BLOCKED, CardStatus.READY, CardStatus.REWORK)
+
+
+def _resume(db: Database, client: HubClient, hub_card_id: str, report: SyncReport) -> None:
+    """A person asked on the hub to build this card again (its run failed or stalled): queue it
+    and tell the hub, which clears the request."""
+    with db.session() as session:
+        hub = session.scalars(select(HubCard).where(HubCard.hub_card_id == hub_card_id)).first()
+        if hub is None:
+            return
+        card = store.get_card(session, hub.card_id)
+        if card.status in RESUMABLE:
+            if card.status in (CardStatus.FAILED, CardStatus.BLOCKED):
+                store.set_card_status(session, card, CardStatus.READY, "resumed from the hub")
+                session.commit()
+            report.ready.append(card.id)
+            report.resumed.append(card.id)
+            note = "queued again"
+        else:
+            note = f"not queued: the card is {card.status} here"
+    client.resumed(hub_card_id, note)
 
 
 def _packet(session: Any, hub: HubCard) -> dict[str, Any] | None:
