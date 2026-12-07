@@ -224,10 +224,17 @@ class WorktreeManager:
 
         warnings: list[str] = []
         created = False
+        if agent.exists() and any(agent.iterdir()) and not Git(agent).is_repo():
+            if not (agent / ".git").exists():
+                raise CloneError(f"{agent} exists and is not a git repository")
+            # A clone cut off by a restart (earlier PRATs cloned in place): keep it, clone again.
+            aside = agent.with_name(f"{agent.name}.broken-{int(time.time())}")
+            agent.rename(aside)
+            warnings.append(
+                f"the agent clone was an interrupted clone; moved to {aside.name} and cloned again"
+            )
         if agent.exists() and any(agent.iterdir()):
             git = Git(agent)
-            if not git.is_repo():
-                raise CloneError(f"{agent} exists and is not a git repository")
             origin = git.config_get("remote.origin.url")
             if origin and not _origin_matches(origin, checkout):
                 warnings.append(f"agent clone origin is {origin}, not the checkout")
@@ -239,16 +246,26 @@ class WorktreeManager:
             same = (
                 ["-c", f"core.autocrlf={endings.stdout.strip()}"] if endings.stdout.strip() else []
             )
-            Git(agent.parent).run(
-                "clone",
-                "--no-hardlinks",
-                "--origin",
-                "origin",
-                *same,
-                "--",
-                str(checkout),
-                str(agent),
-            )
+            # Clone beside it, then rename into place: a restart in the middle of a clone never
+            # leaves a half-made clone where the agent clone belongs.
+            staging = agent.with_name(f"{agent.name}.cloning-{os.getpid()}-{int(time.time())}")
+            try:
+                Git(agent.parent).run(
+                    "clone",
+                    "--no-hardlinks",
+                    "--origin",
+                    "origin",
+                    *same,
+                    "--",
+                    str(checkout),
+                    str(staging),
+                )
+                if agent.exists():
+                    agent.rmdir()  # empty: checked above
+                staging.rename(agent)
+            finally:
+                if staging.exists():
+                    shutil.rmtree(staging, ignore_errors=True)
             created = True
 
         info = self.refresh_agent_clone(agent, default_branch, author=author)

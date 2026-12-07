@@ -383,3 +383,35 @@ def test_a_clone_that_converts_line_endings_has_nothing_to_put_right(
     manager.safety_commit(path, "The change")
     stats = manager.diff_stats(path, info.head)
     assert {f.path: (f.added, f.deleted) for f in stats.files} == {"unix.py": (1, 1)}
+
+
+def test_an_interrupted_clone_is_moved_aside_and_cloned_again(
+    manager: WorktreeManager, checkout: Path, tmp_path: Path
+) -> None:
+    """A restart in the middle of a clone (earlier PRATs cloned in place) left a folder with a
+    broken .git; every later card on the project failed with "is not a git repository"."""
+    agent = tmp_path / "agent"
+    (agent / ".git").mkdir(parents=True)
+    (agent / ".git" / "HEAD").write_text("half a clone\n")
+    info = manager.prepare_agent_clone(checkout, agent, "main")
+    assert info.created and (agent / ".git").is_dir() and git(agent, "rev-parse", "HEAD")
+    kept = [p.name for p in tmp_path.iterdir() if p.name.startswith("agent.broken-")]
+    assert len(kept) == 1 and any("interrupted clone" in w for w in info.warnings)
+
+
+def test_a_folder_of_someones_own_files_is_never_moved(
+    manager: WorktreeManager, checkout: Path, tmp_path: Path
+) -> None:
+    agent = tmp_path / "agent"
+    agent.mkdir()
+    (agent / "notes.txt").write_text("mine")
+    with pytest.raises(CloneError, match="not a git repository"):
+        manager.prepare_agent_clone(checkout, agent, "main")
+    assert (agent / "notes.txt").read_text() == "mine"
+
+
+def test_a_clone_leaves_no_staging_folder_behind(
+    manager: WorktreeManager, checkout: Path, tmp_path: Path
+) -> None:
+    manager.prepare_agent_clone(checkout, tmp_path / "agent", "main")
+    assert not [p for p in tmp_path.iterdir() if ".cloning-" in p.name]
