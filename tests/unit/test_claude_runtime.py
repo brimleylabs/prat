@@ -400,3 +400,16 @@ def test_helpers_always_run_in_the_foreground() -> None:
         "run_in_background": False,
     }
     assert foreground_helper("Bash", {"command": "ls"}) is None
+
+
+def test_a_full_page_screenshot_fits_in_one_sdk_message(tmp_path: Path) -> None:
+    """The SDK reads each message from Claude Code into a buffer that defaults to 1 MB; reading one
+    full-page screenshot overflowed it and failed a whole build (CLIJSONDecodeError)."""
+    from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
+
+    from prat.runtime.claude import MAX_MESSAGE_BYTES
+
+    options = ClaudeRuntime().build_options(make_task(tmp_path))
+    assert options.max_buffer_size == MAX_MESSAGE_BYTES >= 32 * 1024 * 1024
+    transport = SubprocessCLITransport(prompt="", options=options)
+    assert transport._max_buffer_size == MAX_MESSAGE_BYTES  # the SDK uses it

@@ -134,6 +134,9 @@ TASK_TOOLS = frozenset({"TodoWrite", "TaskCreate", "TaskUpdate", "TaskGet", "Tas
 # At most this many helpers at once per session, and helpers cannot call helpers. Six lets a
 # lead run a full wave of parallel builders (one per module) without the fourth being refused.
 MAX_CONCURRENT_HELPERS = 6
+# The largest single message the SDK reads from Claude Code. Its default (1 MB) is smaller than one
+# full-page screenshot the agent opens (look_at_pages), which crashed a whole build.
+MAX_MESSAGE_BYTES = 64 * 1024 * 1024
 # Every built-in tool PRAT knows of. Whatever a task does not enable is listed
 # in disallowed_tools as well as being left out of ``tools``.
 KNOWN_BUILTIN_TOOLS: tuple[str, ...] = (
@@ -918,6 +921,7 @@ class ClaudeRuntime:
             env={**_blank_prat_settings(), **self.config.env, **crew_env(task), **task.env},
             cli_path=self.config.cli_path,
             stderr=self._stderr.append,
+            max_buffer_size=MAX_MESSAGE_BYTES,
         )
 
     def _effort(self, task: AgentTask) -> str | None:
