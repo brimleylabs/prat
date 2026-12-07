@@ -37,6 +37,8 @@ GONE = 410
 # approval) and sometimes "never" (the hub sent the card back): either way it is reported once
 # and tried again quietly every REFUSED_RETRY_SECONDS, never every pass.
 REFUSED_RETRY_SECONDS = 120
+HELD_RETRY_SECONDS = 600
+_held_tried: dict[int, float] = {}
 _refused: dict[tuple[str, str], float] = {}
 # Local card state -> the hub status reported for it.
 HUB_STATUS = {
@@ -308,7 +310,17 @@ def _push_card(
             return
         card = store.get_card(session, hub.card_id)
         # The one place outgoing traffic is allowed: the card's project must still be listed.
-        if hub.state != LINKED or link_for_local(settings, card.project.slug) is None:
+        if link_for_local(settings, card.project.slug) is None:
+            return
+        if hub.state == HELD:
+            # Held by another runner when we tried: ask again now and then, since that lease may
+            # have lapsed (it used to stay held, and silent, for good).
+            last = _held_tried.get(hub.id, -HELD_RETRY_SECONDS)
+            if time.monotonic() - last < HELD_RETRY_SECONDS:
+                return
+            _held_tried[hub.id] = time.monotonic()
+            hub.state, hub.claimed = LINKED, False
+        if hub.state != LINKED:
             return
         status, reason = card.status, card.status_reason or ""
         # A card adopted after it finished here (prat hub adopt) is claimed too, so its hub card

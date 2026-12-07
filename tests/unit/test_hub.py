@@ -96,6 +96,12 @@ def hub() -> FakeHub:
     return FakeHub()
 
 
+@pytest.fixture(autouse=True)
+def _fresh_sync_timers() -> None:
+    sync._held_tried.clear()
+    sync._refused.clear()
+
+
 @pytest.fixture
 def linked(settings: Settings, project: Project, tmp_path: Path) -> Settings:
     token = tmp_path / "hub-token"
@@ -815,3 +821,21 @@ async def test_a_stopped_card_says_so_on_the_hub_instead_of_looking_like_it_stil
     assert progress["step"] == "stopped"
     assert progress["note"].startswith("Stopped: verification failed: gate 'lint' failed")
     assert "Resume the card" in progress["note"]
+
+
+async def test_a_card_held_elsewhere_is_tried_again_later_and_picked_up(
+    linked: Settings, db: Database, hub: FakeHub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It used to stay held, and stop syncing, for good, even after the other lease lapsed."""
+    hub.cards = [hub_card()]
+    await run_sync(linked, db, hub)
+    move(db, local_card(db), CardStatus.READY, CardStatus.RUNNING)
+    hub.claim_status = 409
+    assert (await run_sync(linked, db, hub)).held == 1
+    hub.claim_status = 200
+    assert (await run_sync(linked, db, hub)).claimed == 0  # too soon to ask again
+    monkeypatch.setattr(sync, "HELD_RETRY_SECONDS", 0)
+    report = await run_sync(linked, db, hub)
+    assert report.claimed == 1 and report.heartbeats == 1
+    with db.session() as session:
+        assert session.scalars(select(HubCard)).one().state == sync.LINKED
