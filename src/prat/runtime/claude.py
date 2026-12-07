@@ -131,8 +131,9 @@ PRAT_SERVER = "prat"
 PRAT_TOOL_PREFIX = f"mcp__{PRAT_SERVER}__"
 HELPER_TOOLS = frozenset({"Agent", "Task"})
 TASK_TOOLS = frozenset({"TodoWrite", "TaskCreate", "TaskUpdate", "TaskGet", "TaskList"})
-# At most this many helpers at once per session, and helpers cannot call helpers.
-MAX_CONCURRENT_HELPERS = 3
+# At most this many helpers at once per session, and helpers cannot call helpers. Six lets a
+# lead run a full wave of parallel builders (one per module) without the fourth being refused.
+MAX_CONCURRENT_HELPERS = 6
 # Every built-in tool PRAT knows of. Whatever a task does not enable is listed
 # in disallowed_tools as well as being left out of ``tools``.
 KNOWN_BUILTIN_TOOLS: tuple[str, ...] = (
