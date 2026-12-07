@@ -262,7 +262,32 @@ async def test_claim_with_a_lease_then_heartbeat_while_running(
     await run_sync(linked, db, hub)
     await run_sync(linked, db, hub)
     assert hub.posts("/claim") == [{"lease_seconds": 120}]  # claimed once
-    assert len(hub.posts("/heartbeat")) == 2
+    beats = hub.posts("/heartbeat")
+    assert len(beats) == 2 and all(b["lease_seconds"] == 120 for b in beats)
+
+
+async def test_a_heartbeat_carries_the_builders_progress(
+    linked: Settings, db: Database, hub: FakeHub
+) -> None:
+    from prat.db.models import Run
+    from prat.domain import RunStatus
+
+    hub.cards = [hub_card()]
+    await run_sync(linked, db, hub)
+    move(db, local_card(db), CardStatus.READY)
+    move(db, local_card(db), CardStatus.RUNNING)
+    with db.session() as session:
+        session.add(Run(card_id=local_card(db), status=RunStatus.QUEUED, runtime="fake",
+                        cost_usd=3.456, live={"progress": {"phase": "Core experience",
+                                                           "done": 1, "total": 5}}))  # fmt: skip
+        session.commit()
+    await run_sync(linked, db, hub)
+    progress = hub.posts("/heartbeat")[-1]["progress"]
+    assert progress["phase"] == "Core experience" and (progress["done"], progress["total"]) == (
+        1,
+        5,
+    )
+    assert progress["cost_usd"] == 3.46
 
 
 async def test_local_states_map_to_hub_events(linked: Settings, db: Database, hub: FakeHub) -> None:

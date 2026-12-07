@@ -136,8 +136,14 @@ class HubClient:
             raise HubError(f"claim: the hub answered {response.status_code}")
         return True
 
-    def heartbeat(self, hub_card_id: str) -> None:
-        self._ok("POST", f"/cards/{hub_card_id}/heartbeat", {})
+    def heartbeat(
+        self, hub_card_id: str, lease_seconds: int, progress: dict[str, Any] | None = None
+    ) -> None:
+        """Extend the lease; ``progress`` (phase, done of total, step, cost) shows on the hub."""
+        body: dict[str, Any] = {"lease_seconds": lease_seconds}
+        if progress:
+            body["progress"] = progress
+        self._ok("POST", f"/cards/{hub_card_id}/heartbeat", body)
 
     def event(self, hub_card_id: str, to_status: str, detail: str = "") -> None:
         self._ok("POST", f"/cards/{hub_card_id}/events", {"to_status": to_status, "detail": detail})

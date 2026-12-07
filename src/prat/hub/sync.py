@@ -203,6 +203,26 @@ def _packet(session: Any, hub: HubCard) -> dict[str, Any] | None:
     }
 
 
+def _progress(card: Any) -> dict[str, Any] | None:
+    """What the card's latest run is doing now, for the hub: the builder's own report_progress
+    (phase, done of total), the running step and the cost so far."""
+    runs = sorted(card.runs, key=lambda r: r.id)
+    if not runs:
+        return None
+    run = runs[-1]
+    live = run.live or {}
+    reported = live.get("progress") if isinstance(live.get("progress"), dict) else {}
+    step = next((str(s.name) for s in run.steps if str(s.status) == "running"), "")
+    out: dict[str, Any] = {"step": step[:40], "cost_usd": round(float(run.cost_usd or 0), 2)}
+    if reported:
+        out["phase"] = str(reported.get("phase") or "")[:200]
+        for key in ("done", "total"):
+            value = reported.get(key)
+            if isinstance(value, int | float) and 0 <= value <= 1000:
+                out[key] = int(value)
+    return out
+
+
 def _push_card(
     settings: Settings, db: Database, client: HubClient, hub_id: int, report: SyncReport
 ) -> None:
@@ -231,7 +251,7 @@ def _push_card(
         if not hub.claimed:
             return
         if status == CardStatus.RUNNING:
-            client.heartbeat(hub.hub_card_id)
+            client.heartbeat(hub.hub_card_id, lease, _progress(card))
             report.heartbeats += 1
         wanted = HUB_STATUS.get(status)
         if wanted and wanted != hub.reported:
