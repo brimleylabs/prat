@@ -44,7 +44,9 @@ FCP_MS = 1800.0
 TTFB_MS = 800.0
 TBT_MS = 200.0
 LONG_TASK_MS = 50.0
-DOM_NODES = 1400
+# Only a truly huge page is flagged: 1,400 (Lighthouse's warning) failed an ordinary week's
+# shopping list. Element count is a hint about weight, never a verdict on a working page.
+DOM_NODES = 6000
 # A text file smaller than this gains nothing from compression.
 COMPRESS_BYTES = 1400
 # Server-delivered text this far short of the rendered text means the content needs a script.

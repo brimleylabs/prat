@@ -231,7 +231,7 @@ def test_ai_assistant_faults() -> None:
 
 def test_performance_causes_and_what_a_server_decides() -> None:
     page = clean(
-        dom_nodes=2000,
+        dom_nodes=7000,
         images={"no_size": ["img.hero"], "eager_below": ["img.a", "img.b"]},
         perf={
             "cls": 0.31,
