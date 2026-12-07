@@ -377,3 +377,23 @@ def test_the_single_build_runs_contracts_first_then_parts_in_parallel() -> None:
         < goal.index("Parts in parallel")
         < goal.index("Integrate and check")
     )
+
+
+def test_the_build_card_carries_the_request_word_for_word(
+    settings: Settings, db: Database, project: Project
+) -> None:
+    """The milestones are the architect's summary; a Logbook card said "Appendix A exactly" and
+    left the table out. The request itself now ends the card, so nothing it spells out is lost."""
+    idea = (
+        "Track the car's services.\n\n## Appendix A\n| Item | Miles |\n|---|---|\n"
+        "| Timing belt | 90,000 |\n\nExcept when an item is not applicable: never show it as due."
+    )
+    settings.new_project_build = "single"
+    p = newproject.start(settings.home, title="Logbook", idea=idea, constraints="SQLite only")
+    p = run_draft(settings, db, p.id, proposal_json())
+    p = newproject.create_for(settings, db, p.id, onto=project.slug)
+    with db.session() as session:
+        goal = store.get_card(session, p.cards[0]).goal
+    tail = goal[goal.index("## The request, word for word") :]
+    assert "| Timing belt | 90,000 |" in tail and "never show it as due" in tail
+    assert "Constraints: SQLite only" in tail and "copied from here exactly" in tail

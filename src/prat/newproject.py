@@ -840,6 +840,22 @@ The milestones:
 {milestones}"""
 
 
+def request_text(proposal: Proposal) -> str:
+    """The person's request, word for word, as the card's last section: the milestones are the
+    architect's summary, and a summary drops what the builder must copy exactly (a data table,
+    a list, an exact rule)."""
+    parts = [proposal.idea.strip()]
+    if proposal.users:
+        parts.append(f"Who it is for: {proposal.users}")
+    if proposal.constraints:
+        parts.append(f"Constraints: {proposal.constraints}")
+    return (
+        "\n\n## The request, word for word\n\nThe source of truth for anything the milestones "
+        "summarise: data, lists, tables, exact rules and wording are copied from here exactly.\n\n"
+        + "\n\n".join(p for p in parts if p)
+    )
+
+
 def single_card(
     session: Any, project: Any, proposal: Proposal, *, onto: bool, budget_usd: float | None
 ) -> list[int]:
@@ -868,6 +884,7 @@ def single_card(
     ) + SINGLE_GOAL.format(total=len(milestones), milestones=listing)
     if direction:
         goal += f"\n\nFollow the design direction throughout ({direction})."
+    goal += request_text(proposal)
     criteria = "\n".join(
         x for x in [*(m["acceptance_criteria"] for m in milestones), SETUP_CRITERIA] if x
     )
