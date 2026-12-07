@@ -194,6 +194,8 @@ def settings(tmp_path: Path) -> Iterator[Settings]:
         coach="off",
         # One builder per card; the tests about racing turn the rival on.
         race_builders=1,
+        # Agent errors are retried at once in tests; the tests about retrying set their own.
+        agent_error_retry_seconds=[0.0, 0.0],
         **overrides,
     )
     if name:

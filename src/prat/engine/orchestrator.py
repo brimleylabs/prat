@@ -29,6 +29,7 @@ import contextlib
 import dataclasses
 import functools
 import logging
+import re
 import subprocess
 import threading
 import time
@@ -2801,6 +2802,11 @@ class Engine:
         self._setups.add(task)
         task.add_done_callback(self._setups.discard)
 
+    async def _run_rework(self, card_id: int) -> None:
+        """Run a card PRAT sent back itself, once its finished run has let go of it."""
+        if not self.is_scheduled(card_id) and not self._suspending:
+            self.submit(card_id)
+
     def _add_feedback(self, run_id: int, text: str) -> None:
         with self.db.session() as session:
             run = _get_run(session, run_id)
@@ -3467,6 +3473,36 @@ class Engine:
         try:
             if race is None:
                 await lead()
+                retries = 0
+
+                def cancelled() -> bool:
+                    return active.cancel_requested  # set by a stop while we wait
+
+                while (
+                    outcome == Outcome.ERROR
+                    and retries < len(self.settings.agent_error_retry_seconds)
+                    and transient_agent_error(message)
+                    and not cancelled()
+                ):
+                    # An API outage, a rate limit or an SDK crash is not the card's fault: wait a
+                    # moment and carry on in the same session, so no work is lost.
+                    pause = self.settings.agent_error_retry_seconds[retries]
+                    retries += 1
+                    journal.append(
+                        "execute.retry",
+                        {"attempt": retries, "after_seconds": pause, "error": message[:500]},
+                    )
+                    await asyncio.sleep(pause)
+                    if cancelled():
+                        break
+                    outcome, message, blocked_reason = None, "", None
+                    note = dataclasses.replace(task, prompt=CONTINUE_AFTER_ERROR)
+                    stream = (
+                        self.runtime.resume(active.session_id, note)
+                        if active.session_id
+                        else self.runtime.run(task)
+                    )
+                    await lead()
             else:
                 won = await race.run(lead, lambda: outcome, lambda: active.session_id)
                 # A loser may still have PRAT's checks running in its worktree.
@@ -4112,6 +4148,8 @@ class Engine:
                 except Exception as exc:
                     detail["warnings"].append(f"worktree cleanup failed: {exc}")
         detail.update(self._apply_outcome(ctx.run_id))
+        if detail.get("auto_rework"):
+            self._after_run(ctx.card_id, functools.partial(self._run_rework, ctx.card_id))
         if detail.get("card_status") == str(CardStatus.REVIEW) and self._is_swarm_part(ctx.card_id):
             # A swarm part is merged into its epic's branch once this run has ended.
             self._after_run(ctx.card_id, functools.partial(self._swarm_part_finished, ctx.card_id))
@@ -4139,12 +4177,81 @@ class Engine:
                     else:
                         reason = f"reviewer verdict {critique.detail.get('verdict')}: sent back"
             card = run.card
+            auto = False
+            # An epic's parts are run by their swarm, never sent back and rerun from here.
+            if (
+                target in (CardStatus.FAILED, CardStatus.REWORK)
+                and not run.stop_only
+                and run.card.parent_id is None
+            ):
+                note = _auto_rework_note(run, target)
+                if note is not None and store.auto_reworks_since_person(session, card) < (
+                    self.settings.auto_reworks
+                ):
+                    # PRAT's own checks or reviewer found what a rework fixes: send it back and
+                    # run it again at once, instead of waiting for a person to notice.
+                    store.add_comment(
+                        session, card, note, author=CommentAuthor.SYSTEM, kind=AUTO_REWORK
+                    )
+                    if target == CardStatus.FAILED:  # a reviewer's send-back keeps its reason
+                        reason = f"sent back by PRAT: {run.reason}"
+                    target, auto = CardStatus.REWORK, True
             if card.status != target:
                 store.set_card_status(session, card, target, reason)
-            return {"run_status": str(run.status), "card_status": str(card.status)}
+            return {
+                "run_status": str(run.status),
+                "card_status": str(card.status),
+                **({"auto_rework": True} if auto else {}),
+            }
 
 
 # Helpers ----------------------------------------------------------------------
+
+
+AUTO_REWORK = "auto_rework"
+
+
+def _auto_rework_note(run: Run, target: CardStatus) -> str | None:
+    """What PRAT tells the next run when it sends a card back itself, or None when the run did
+    not end in something a rework fixes (an agent error, a block, a stop)."""
+    if target == CardStatus.REWORK:
+        return "PRAT's reviewer sent this back; its verdict is below. Fix what it names."
+    verify = next((s for s in run.steps if s.name == StepName.VERIFY), None)
+    if (
+        verify is None
+        or verify.status != StepStatus.FAILED
+        or not str(run.reason or "").startswith("verification failed")
+    ):
+        return None
+    if (verify.detail or {}).get("findings"):
+        return None  # a policy finding (a secret file, a protected path) waits for a person
+    gates = (verify.detail or {}).get("gates") or []
+    failed = [g for g in gates if isinstance(g, dict) and not g.get("passed")]
+    if not failed:
+        return None
+    lines = [f"PRAT's final checks failed on your last run: {run.reason}."]
+    for gate in failed:
+        lines.append(f"Gate {gate.get('name')}: `{gate.get('command')}`")
+        lines.append(str(gate.get("output_tail") or "")[-3000:])
+    lines.append("Fix these, run the same checks yourself, then finish.")
+    return "\n".join(lines)
+
+
+CONTINUE_AFTER_ERROR = (
+    "Your session was interrupted by an error on PRAT's side (not your work). Carry on from where "
+    "you were: check what is already done, then continue."
+)
+# Errors a retry cannot fix: the account, its money or its login.
+PERMANENT_AGENT_ERRORS = re.compile(
+    r"credit balance|billing|invalid api key|authentication|unauthori[sz]ed|permission denied|"
+    r"budget exceeded|not logged in|max[_ ]?turns",
+    re.IGNORECASE,
+)
+
+
+def transient_agent_error(message: str) -> bool:
+    """An agent error worth one more try: anything but the account's money, login or limits."""
+    return not PERMANENT_AGENT_ERRORS.search(message or "")
 
 
 def _copy_pictures(shots: Path, out: Path, worktree: Path) -> list[str]:

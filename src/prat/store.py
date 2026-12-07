@@ -348,18 +348,30 @@ def rework_feedback(session: Session, card: Card) -> str | None:
     verdict = latest_verdict(session, card)
     if verdict is not None:
         parts.append("From the previous automated review:\n" + verdict.body)
+    auto = _notes_since_last_run(session, card, "auto_rework")
+    if auto:
+        parts.append("From PRAT, which sent the card back:\n" + auto[-1].body)
     swarm = _swarm_notes_since_last_run(session, card)
     if swarm:
         parts.append("From PRAT, merging your work into the epic:\n" + swarm[-1].body)
     return "\n\n".join(parts) or None
 
 
+def auto_reworks_since_person(session: Session, card: Card) -> int:
+    """How many times PRAT sent the card back itself since a person last commented on it."""
+    comments = sorted(card.comments, key=lambda c: c.id)
+    last_person = max((c.id for c in comments if c.author == CommentAuthor.HUMAN), default=0)
+    return sum(1 for c in comments if c.kind == "auto_rework" and c.id > last_person)
+
+
 def _swarm_notes_since_last_run(session: Session, card: Card) -> list[Comment]:
+    return _notes_since_last_run(session, card, "swarm_conflict")
+
+
+def _notes_since_last_run(session: Session, card: Card, kind: str) -> list[Comment]:
     run = latest_run(session, card)
     query = (
-        select(Comment)
-        .where(Comment.card_id == card.id, Comment.kind == "swarm_conflict")
-        .order_by(Comment.id)
+        select(Comment).where(Comment.card_id == card.id, Comment.kind == kind).order_by(Comment.id)
     )
     comments = list(session.scalars(query))
     if run is None:

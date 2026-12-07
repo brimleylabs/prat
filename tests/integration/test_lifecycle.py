@@ -6,6 +6,7 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from sqlalchemy import update
@@ -161,12 +162,13 @@ async def test_empty_diff_fails_even_when_agent_claims_success(
     assert steps(run)["finalize"] == "succeeded"
 
 
-async def test_gate_failure_fails_the_run(
+async def test_gate_failure_fails_the_run_when_prat_does_not_send_cards_back(
     settings: Settings, db: Database, project_factory: Callable[..., Project]
 ) -> None:
     project = project_factory(
         project_toml=project_toml(test_code="import sys; print('2 failed'); sys.exit(1)")
     )
+    settings.auto_reworks = 0
     card_id = add_card(db, project)
     reviewer = FakeReviewer()
     engine, _ = make_engine(settings, db, WRITE_GREET, reviewer=reviewer)
@@ -181,6 +183,46 @@ async def test_gate_failure_fails_the_run(
     with db.session() as session:
         card = store.get_card(session, card_id)
         assert not [c for c in card.comments if c.kind == "verdict"]
+
+
+async def test_a_gate_failure_is_sent_back_with_its_output_and_run_again_until_the_limit(
+    settings: Settings, db: Database, project_factory: Callable[..., Project]
+) -> None:
+    """A failed check is what a rework fixes; it used to stop the card until a person ran it."""
+    import asyncio
+
+    settings.auto_reworks = 2
+    project = project_factory(
+        project_toml=project_toml(test_code="import sys; print('2 failed'); sys.exit(1)")
+    )
+    card_id = add_card(db, project)
+    engine, _ = make_engine(settings, db, WRITE_GREET, reviewer=FakeReviewer())
+    result = await engine.run_card(card_id)
+    assert result.card_status is CardStatus.REWORK
+    for _ in range(600):  # the reworks PRAT starts by itself
+        if not engine.scheduled_cards() and not engine._setups:
+            break
+        await asyncio.sleep(0.05)
+    with db.session() as session:
+        card = store.get_card(session, card_id)
+        notes = [c.body for c in card.comments if c.kind == "auto_rework"]
+        assert card.status is CardStatus.FAILED and len(card.runs) == 3  # first run + 2 reworks
+    assert len(notes) == 2 and "2 failed" in notes[0] and "Gate test" in notes[0]
+
+
+async def test_a_persons_note_lets_prat_send_the_card_back_again(
+    settings: Settings, db: Database, project: Project
+) -> None:
+    from prat.domain import CommentAuthor
+
+    settings.auto_reworks = 1
+    card_id = add_card(db, project)
+    with db.session() as session:
+        card = store.get_card(session, card_id)
+        store.add_comment(session, card, "auto", author=CommentAuthor.SYSTEM, kind="auto_rework")
+        assert store.auto_reworks_since_person(session, card) == 1
+        store.add_comment(session, card, "try the other way", author=CommentAuthor.HUMAN)
+        assert store.auto_reworks_since_person(session, card) == 0
 
 
 async def test_blocked_run_moves_card_to_blocked_never_review(
@@ -233,14 +275,51 @@ async def test_budget_exceeded_stops_the_agent(
     assert "first.txt" in files and "after_budget.txt" not in files
 
 
-async def test_agent_error_fails_the_run(
+async def test_an_agent_error_that_keeps_happening_fails_the_run_after_the_retries(
     settings: Settings, db: Database, project: Project
 ) -> None:
     card_id = add_card(db, project)
-    engine, _ = make_engine(settings, db, [{"op": "error", "message": "model overloaded"}])
+    overloaded = {"op": "error", "message": "model overloaded"}
+    engine, _ = make_engine(settings, db, [overloaded, overloaded, overloaded])
     result = await engine.run_card(card_id)
     assert result.card_status is CardStatus.FAILED
     assert result.reason == "agent error: model overloaded"
+    run = last_run(db, card_id)
+    assert run.journal_path
+    retries = [e for e in read_journal(Path(run.journal_path)) if e.kind == "execute.retry"]
+    assert [e.data["attempt"] for e in retries] == [1, 2]
+
+
+async def test_a_passing_agent_error_is_retried_in_the_same_session_and_the_card_goes_on(
+    settings: Settings, db: Database, project: Project
+) -> None:
+    """An API outage or an SDK crash (a Renew build failed on one) is not the card's fault."""
+    card_id = add_card(db, project)
+    from prat.engine.orchestrator import CONTINUE_AFTER_ERROR
+    from prat.runtime.fake import FakeScript
+
+    def script(task: Any) -> FakeScript:
+        if task.prompt == CONTINUE_AFTER_ERROR:  # the retry: the session carries on with the work
+            return FakeScript.parse(WRITE_GREET)
+        return FakeScript.parse(
+            [{"op": "error", "message": "Claude Code failed; CLIJSONDecodeError"}]
+        )
+
+    engine, runtime = make_engine(settings, db, script)
+    result = await engine.run_card(card_id)
+    assert result.card_status is CardStatus.REVIEW, result.reason
+    assert len(set(runtime.sessions)) == 1  # carried on in the same session
+
+
+async def test_an_account_error_is_not_retried(
+    settings: Settings, db: Database, project: Project
+) -> None:
+    card_id = add_card(db, project)
+    engine, _ = make_engine(
+        settings, db, [{"op": "error", "message": "Credit balance is too low"}, *WRITE_GREET]
+    )
+    result = await engine.run_card(card_id)
+    assert result.card_status is CardStatus.FAILED and "Credit balance" in (result.reason or "")
 
 
 # Policy in the loop ---------------------------------------------------------------

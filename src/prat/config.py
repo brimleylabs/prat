@@ -288,6 +288,13 @@ class Settings(BaseSettings):
     retry_efforts: dict[str, str] = Field(
         default_factory=lambda: {"builder": "high", "setup": "low"}
     )
+    # How many times PRAT itself sends a card back and runs it again (its final checks failed,
+    # or its reviewer asked for changes) before the card waits for a person. 0 (the default):
+    # never; an unattended runner (PRAT Cloud) sets 2.
+    auto_reworks: int = Field(default=0, ge=0, le=10)
+    # An agent error that is not the account's (an API outage, a rate limit, an SDK crash) is
+    # retried in the same session after each of these pauses, in seconds; empty: never retried.
+    agent_error_retry_seconds: list[float] = Field(default_factory=lambda: [30.0, 120.0])
     # Loop detector: the same tool on the same target this many times within
     # the last ``loop_window`` calls is denied.
     loop_threshold: int = Field(default=5, ge=2, le=100)
