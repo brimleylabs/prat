@@ -805,7 +805,8 @@ picks up after you. After each milestone, check it before moving on: run the gat
 environment and look at every page it touched at 390 and 1280 wide (take screenshots and read
 them) against the design direction, and fix what does not look finished. Call report_progress
 after each milestone (phase: the milestone's title, done: milestones finished, total: {total}),
-and once while working on a long one. Commit as you go. Finish only when every milestone is done,
+and keep your task list current (TodoWrite) so the person watching sees what you are doing
+minute to minute. Commit as you go. Finish only when every milestone is done,
 its acceptance criteria are met and the pages look finished. Deploying is not your job.
 
 The milestones:

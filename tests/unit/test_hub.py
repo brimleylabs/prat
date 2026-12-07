@@ -282,7 +282,11 @@ async def test_a_heartbeat_carries_the_builders_progress(
     with db.session() as session:
         session.add(Run(card_id=local_card(db), status=RunStatus.QUEUED, runtime="fake",
                         cost_usd=3.456, live={"progress": {"phase": "Core experience",
-                                                           "done": 1, "total": 5}}))  # fmt: skip
+                                                           "done": 1, "total": 5},
+                                              "tasks": [{"subject": "Vendor htmx",
+                                                         "status": "completed"},
+                                                        {"subject": "Build the Today screen",
+                                                         "status": "in_progress"}]}))  # fmt: skip
         session.commit()
     await run_sync(linked, db, hub)
     progress = hub.posts("/heartbeat")[-1]["progress"]
@@ -291,6 +295,8 @@ async def test_a_heartbeat_carries_the_builders_progress(
         5,
     )
     assert progress["cost_usd"] == 3.46
+    assert progress["note"] == "Build the Today screen"
+    assert (progress["tasks_done"], progress["tasks_total"]) == (1, 2)
 
 
 async def test_local_states_map_to_hub_events(linked: Settings, db: Database, hub: FakeHub) -> None:

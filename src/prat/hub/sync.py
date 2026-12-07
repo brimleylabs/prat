@@ -219,6 +219,16 @@ def _progress(card: Any) -> dict[str, Any] | None:
     reported = live.get("progress") if isinstance(live.get("progress"), dict) else {}
     step = next((str(s.name) for s in run.steps if str(s.status) == "running"), "")
     out: dict[str, Any] = {"step": step[:40], "cost_usd": round(float(run.cost_usd or 0), 2)}
+    # What the agent is doing this minute: its task in progress, else its latest thought.
+    tasks = [t for t in live.get("tasks") or [] if isinstance(t, dict)]
+    doing = next((str(t.get("subject")) for t in tasks if t.get("status") == "in_progress"), "")
+    if not doing and isinstance(live.get("thought"), str):
+        doing = live["thought"]
+    if doing:
+        out["note"] = " ".join(doing.split())[:500]
+    if tasks:
+        out["tasks_done"] = sum(1 for t in tasks if t.get("status") == "completed")
+        out["tasks_total"] = len(tasks)
     if reported:
         out["phase"] = str(reported.get("phase") or "")[:200]
         for key in ("done", "total"):
