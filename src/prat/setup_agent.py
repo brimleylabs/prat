@@ -115,9 +115,12 @@ Dockerfiles, existing scripts). Prefer the project's own tools and versions. The
    toolchain (["java -version", "mvn -v"]). Keep the image to what the project needs to build,
    test and run; dependencies of the project itself still install in setup.sh, not the image.
 
-Before PRAT verifies, it deletes everything git ignores in your worktree (.venv, node_modules,
-vendor) and runs setup from that clean state, so prove the same before you finish: run
-`git clean -ffdx -e .prat-logs` and then setup and every gate, and judge each by its exit code,
+Before PRAT verifies, it saves your work and deletes everything git ignores in your worktree
+(.venv, node_modules, vendor), then runs setup from that clean state, so prove the same before
+you finish: first call report_progress (PRAT saves your work as a checkpoint), then run
+`git clean -ffdX -e '!.prat-*'` (capital X: only ignored files go; a lowercase x also deletes
+every file you have not saved yet, and never clean while helpers are still working), and then
+setup and every gate, and judge each by its exit code,
 not by piping it through tail. A dependency check in setup.sh must cover everything it installs,
 or a stale environment will skip the install. Run your setup script and the gates yourself and
 fix them until they pass, then start each
@@ -190,7 +193,8 @@ SETUP_PLAYBOOK = """\
 # How to solve problems
 Work the way a careful senior engineer does: reproduce the failure, read the whole error (not the
 tail of it), find the root cause in the code or configuration, fix it at its source, then prove
-the fix from a clean state (`git clean -ffdx -e .prat-logs`, setup, every gate) and prove a second
+the fix from a clean state (save with report_progress, then `git clean -ffdX -e '!.prat-*'`, setup,
+every gate; never a lowercase -x, which deletes unsaved work) and prove a second
 run is clean too. Never make a failure pass by skipping it, catching it, downgrading it to a
 warning or deleting the check. When two fixes would work, choose the one that also holds in
 production and in a fresh clone. Say in your summary what failed, why, and what you changed.

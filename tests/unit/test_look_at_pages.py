@@ -88,6 +88,8 @@ def test_the_cards_whole_text_is_in_the_worktree_and_out_of_git(tmp_path: Path) 
     subprocess.run(["git", "init", "-q", str(work)], check=True)
     goal = "Build Renew.\n\n## Appendix A: the seed catalog\n- Toll pass: about $25.00 monthly"
     _write_card_file(work, "Renew", goal, "- totals per cycle", "Use the brief's catalog")
+    (work / ".prat-logs").mkdir()
+    (work / ".prat-logs" / "npm-cache.tgz").write_bytes(b"x" * 100)  # downloads an agent left
     text = (work / CARD_FILE).read_text()
     assert "Toll pass: about $25.00 monthly" in text and "- totals per cycle" in text
     assert "Use the brief's catalog" in text

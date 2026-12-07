@@ -4271,6 +4271,7 @@ def _copy_pictures(shots: Path, out: Path, worktree: Path) -> list[str]:
 
 
 CARD_FILE = ".prat-card.md"
+PRAT_WORKING_FILES = (CARD_FILE, ".prat-logs/", ".prat-screens/")
 
 
 def _write_card_file(
@@ -4282,7 +4283,10 @@ def _write_card_file(
     if feedback and feedback.strip():
         parts += ["", "## Feedback to act on", "", feedback.strip()]
     (worktree / CARD_FILE).write_text("\n".join(parts) + "\n", encoding="utf-8")
-    _keep_out_of_git(worktree, CARD_FILE)
+    # PRAT's own working files never reach the project's history, whatever its .gitignore says
+    # (a starter's may not list them; a saved checkpoint once took 3.6 MB of .prat-logs/).
+    for entry in PRAT_WORKING_FILES:
+        _keep_out_of_git(worktree, entry)
 
 
 def _keep_out_of_git(worktree: Path, entry: str) -> None:
