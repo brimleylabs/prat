@@ -199,8 +199,8 @@ def _union(first: list[str], second: list[str]) -> list[str]:
     return [*first, *[item for item in second if item not in first]]
 
 
-def _lower(current: int, overlay: int | None) -> int:
-    return current if overlay is None else min(current, overlay)
+def _lower(current: int | None, overlay: int | None) -> int | None:
+    return _min(current, overlay)
 
 
 def overlay_path(home: Path) -> Path:

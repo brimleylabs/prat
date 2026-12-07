@@ -237,14 +237,14 @@ def check_diff(
     """Size, protected-path and secret checks on a card's diff. ``project_files`` allows
     changes under ``.prat/`` (the setup card's whole job)."""
     findings: list[Finding] = []
-    if stats.changed_lines > spec.max_diff_lines:
+    if spec.max_diff_lines is not None and stats.changed_lines > spec.max_diff_lines:
         findings.append(
             Finding(
                 "oversize_diff",
                 f"diff changes {stats.changed_lines} lines, limit is {spec.max_diff_lines}",
             )
         )
-    if len(stats.files) > spec.max_diff_files:
+    if spec.max_diff_files is not None and len(stats.files) > spec.max_diff_files:
         findings.append(
             Finding(
                 "oversize_diff",

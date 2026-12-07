@@ -92,7 +92,7 @@ def test_a_full_overlay_applies(tmp_path: Path) -> None:
     assert [r.category for r in spec.changes.rule] == ["billing"]
     assert spec.max_diff_lines == 400
     # A higher limit than the project's has no effect: the overlay only lowers.
-    assert spec.max_diff_files == ProjectSpec(name="app").max_diff_files
+    assert spec.max_diff_files == 500  # no cap by default, so the overlay's applies
     assert found.models_under({}) == {"critic": "claude-opus-5-5"}
     assert found.models_under({"critic": "claude-sonnet-5-5"}) == {"critic": "claude-sonnet-5-5"}
 

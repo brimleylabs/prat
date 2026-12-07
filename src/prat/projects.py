@@ -607,8 +607,10 @@ class ProjectSpec(BaseModel):
     verify: Verify = Field(default_factory=Verify)
     protected_paths: list[str] = Field(default_factory=list)
     secret_paths: list[str] = Field(default_factory=list)
-    max_diff_lines: Annotated[int, Field(ge=1)] = 5000
-    max_diff_files: Annotated[int, Field(ge=1)] = 200
+    # Optional caps on one card's change; none by default (tests, review and screenshots judge
+    # the work, not its size). An overlay may still set one.
+    max_diff_lines: Annotated[int, Field(ge=1)] | None = None
+    max_diff_files: Annotated[int, Field(ge=1)] | None = None
     # Short facts every agent should know (layout, conventions, gotchas).
     notes: Annotated[str, Field(max_length=4000)] = ""
     # Role to model overrides for this project, e.g. {builder = "claude-opus-5-5"}.
@@ -758,8 +760,9 @@ autonomy = "low"
 protected_paths = ["migrations/**", "*.lock"]
 # Extra secret files the agent may never read or write.
 secret_paths = []
-max_diff_lines = 5000
-max_diff_files = 200
+# Optional caps on one card's change (none by default):
+# max_diff_lines = 20000
+# max_diff_files = 500
 # Facts every agent should know about this repository.
 notes = "FastAPI service. Tests live in tests/, one file per module."
 
