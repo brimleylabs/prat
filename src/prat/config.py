@@ -283,9 +283,10 @@ class Settings(BaseSettings):
     efforts: dict[str, str] = Field(default_factory=lambda: {"builder": "low", "setup": "low"})
     # Role to effort for a card's second and later runs: work that came back from its checks
     # or its reviewer is done again with more thought, so the cost of high effort is paid only
-    # where low effort was not enough. Empty: every run at the role's own effort.
+    # where low effort was not enough. A setup card's later runs usually continue a long build
+    # (stopped, or sent back for a few fixes), so they stay low. Empty: the role's own effort.
     retry_efforts: dict[str, str] = Field(
-        default_factory=lambda: {"builder": "high", "setup": "high"}
+        default_factory=lambda: {"builder": "high", "setup": "low"}
     )
     # Loop detector: the same tool on the same target this many times within
     # the last ``loop_window`` calls is denied.
