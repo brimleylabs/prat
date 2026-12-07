@@ -517,6 +517,51 @@ def _int(mapping: Mapping[str, Any] | None, key: str) -> int:
     return int(value) if isinstance(value, int | float) and value > 0 else 0
 
 
+def claude_config_dirs(env: Mapping[str, str]) -> tuple[Path, ...]:
+    """Where Claude Code writes session transcripts for this runtime."""
+    chosen = env.get("CLAUDE_CONFIG_DIR") or os.environ.get("CLAUDE_CONFIG_DIR")
+    return (Path(chosen),) if chosen else (Path.home() / ".claude",)
+
+
+def helper_transcript_cost(
+    config_dirs: Sequence[Path], session_id: str, agent_id: str
+) -> tuple[float, dict[str, int]]:
+    """Estimated USD and summed tokens of one helper's transcript
+    (<config>/projects/*/<session>/subagents/agent-<id>.jsonl), each message counted once."""
+    keys = (
+        "input_tokens",
+        "output_tokens",
+        "cache_read_input_tokens",
+        "cache_creation_input_tokens",
+    )
+    totals = dict.fromkeys(keys, 0)
+    usd = 0.0
+    seen: set[str] = set()
+    for base in config_dirs:
+        for path in (base / "projects").glob(f"*/{session_id}/subagents/agent-{agent_id}.jsonl"):
+            try:
+                lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                continue
+            for line in lines:
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                message = entry.get("message") if isinstance(entry, dict) else None
+                if not isinstance(message, dict) or not isinstance(message.get("usage"), dict):
+                    continue
+                key = str(message.get("id") or entry.get("uuid") or "")
+                if key in seen:
+                    continue
+                seen.add(key)
+                usd += estimate_cost(message.get("model"), message["usage"])
+                for k in keys:
+                    totals[k] += int(message["usage"].get(k) or 0)
+            return usd, totals
+    return usd, totals
+
+
 @dataclass
 class MessageMapper:
     """Turns SDK messages into PRAT runtime events. One per session.
@@ -539,6 +584,10 @@ class MessageMapper:
     # Task id -> (subject, status), in creation order; task-create calls awaiting their id.
     _tasks: dict[str, TaskItem] = field(default_factory=dict)
     _creating: dict[str, str] = field(default_factory=dict)
+    # Helper call ids whose usage already arrived message by message (then not counted again).
+    _helper_streamed: set[str] = field(default_factory=set)
+    # Where Claude Code keeps session transcripts (a helper's own usage is read from there).
+    config_dirs: tuple[Path, ...] = ()
 
     def map(self, message: Any) -> list[RuntimeEvent]:
         if isinstance(message, TaskNotificationMessage):
@@ -599,6 +648,8 @@ class MessageMapper:
         events: list[RuntimeEvent] = list(self._session(message.session_id))
         agent = self._agent(message.parent_tool_use_id)
         lead = agent == "lead"
+        if not lead and message.usage and message.parent_tool_use_id:
+            self._helper_streamed.add(message.parent_tool_use_id)
         for block in message.content:
             if isinstance(block, TextBlock) and block.text.strip():
                 if lead:
@@ -685,6 +736,35 @@ class MessageMapper:
             return [TasksEvent(tuple(self._tasks.values()))]
         return []
 
+    def _helper_cost(self, call_id: str, result: Any) -> list[RuntimeEvent]:
+        """A finished helper's whole cost, read from its own transcript: Claude Code does not stream
+        a helper's messages, so until now its cost appeared only at the session's end (and the
+        budget check could not see six builders spending in parallel)."""
+        if (
+            call_id in self._helper_streamed
+            or not isinstance(result, Mapping)
+            or not self.session_id
+        ):
+            return []
+        agent_id = str(result.get("agentId") or "")
+        if not agent_id:
+            return []
+        usd, usage = helper_transcript_cost(self.config_dirs, self.session_id, agent_id)
+        if usd <= 0:
+            return []
+        self.estimated_usd += usd
+        return [
+            CostEvent(
+                usd=usd,
+                input_tokens=usage.get("input_tokens", 0),
+                output_tokens=usage.get("output_tokens", 0),
+                model=str(result.get("resolvedModel") or ""),
+                cache_read_tokens=usage.get("cache_read_input_tokens", 0),
+                cache_write_tokens=usage.get("cache_creation_input_tokens", 0),
+                agent=self._helpers.get(call_id, "helper"),
+            )
+        ]
+
     def _helper_done(self, call_id: str | None, summary: str, *, ok: bool) -> list[RuntimeEvent]:
         if not call_id or call_id not in self._running_helpers:
             return []
@@ -715,6 +795,7 @@ class MessageMapper:
                     self._tasks[found.group(1)] = TaskItem(subject, "pending")
                     events.append(TasksEvent(tuple(self._tasks.values())))
             if call_id in self._running_helpers and not _LAUNCHED.search(text):
+                events.extend(self._helper_cost(call_id, getattr(message, "tool_use_result", None)))
                 events.extend(self._helper_done(call_id, text, ok=not block.is_error))
             if lead:
                 events.append(ToolResultEvent(call_id, ok=not block.is_error, output=text))
@@ -973,7 +1054,11 @@ class ClaudeRuntime:
     async def _session(self, task: AgentTask, *, resume: str | None) -> AsyncIterator[RuntimeEvent]:
         live = _Live(cancel=asyncio.Event())
         key = uuid.uuid4().hex
-        mapper = MessageMapper(resumed=resume is not None, output_limit=self.config.output_limit)
+        mapper = MessageMapper(
+            resumed=resume is not None,
+            output_limit=self.config.output_limit,
+            config_dirs=claude_config_dirs(self.config.env),
+        )
         options = self.build_options(task, resume=resume, denials=mapper.denials)
         client = self._factory(options)
         live.client = client

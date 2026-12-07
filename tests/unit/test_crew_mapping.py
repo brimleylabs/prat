@@ -177,3 +177,41 @@ def test_the_tally_trusts_the_sessions_own_totals() -> None:
     total = merge([tally.to_dict(), tally.to_dict()])
     assert total[MODEL]["cache_read"] == 6
     assert cache_share(total[MODEL]) == 6 / 8
+
+
+def test_a_finished_helpers_cost_is_read_from_its_own_transcript(tmp_path: Any) -> None:
+    """Claude Code does not stream a helper's messages: six parallel builders spent about $13
+    that showed only at the session's end, out of the budget check's sight (Logbook)."""
+    import json as _json
+
+    subagents = tmp_path / "projects" / "-work" / "s1" / "subagents"
+    subagents.mkdir(parents=True)
+    lines = [
+        {"message": {"id": "a", "model": MODEL, "usage": USAGE}},
+        {"message": {"id": "a", "model": MODEL, "usage": USAGE}},  # the same message logged twice
+        {"message": {"id": "b", "model": MODEL, "usage": USAGE}},
+        {"type": "user", "message": {"content": "ok"}},
+    ]
+    (subagents / "agent-x1.jsonl").write_text("\n".join(_json.dumps(x) for x in lines))
+    mapper = MessageMapper(config_dirs=(tmp_path,))
+    mapper.map(
+        say(ToolUseBlock("t1", "Agent", {"subagent_type": "builder", "description": "Part A"}))
+    )
+    lead_only = mapper.estimated_usd
+    done = UserMessage(
+        content=[ToolResultBlock("t1", "Part A built.")],
+        tool_use_result={"agentId": "x1", "resolvedModel": MODEL},
+    )
+    (cost,) = of(mapper.map(done), CostEvent)
+    one = Cost(usd=0, input_tokens=0, output_tokens=0)  # just for the field names
+    assert cost.agent == "builder" and cost.output_tokens == 400 and one.usd == 0
+    assert round(mapper.estimated_usd - lead_only, 6) == round(cost.usd, 6) > 0
+    assert of(mapper.map(done), CostEvent) == []  # the helper is already finished: counted once
+
+
+def test_a_helper_whose_messages_streamed_is_not_counted_again(tmp_path: Any) -> None:
+    mapper = MessageMapper(config_dirs=(tmp_path,))
+    mapper.map(say(ToolUseBlock("t1", "Agent", {"subagent_type": "builder"})))
+    mapper.map(say(TextBlock("working"), parent="t1", key="m2"))  # streamed, with its usage
+    done = UserMessage(content=[ToolResultBlock("t1", "done")], tool_use_result={"agentId": "x1"})
+    assert of(mapper.map(done), CostEvent) == []
