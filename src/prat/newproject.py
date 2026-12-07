@@ -822,9 +822,11 @@ parallel, you integrate. Work in three phases:
    wide) against the design direction, and fix what does not look finished.
 
 Never cut a brief short: give each builder its whole slice of the contract and every
-acceptance criterion it covers, word for word. A long brief is a summary plus the paths of the
-files that hold the detail (docs/CONTRACTS.md, the milestone's criteria in docs/), which the
-builder reads. If a part is too big to brief well, split it into smaller parts in the contract.
+acceptance criterion it covers, word for word, and the path .prat-card.md (this card's whole text)
+with the sections its part builds from. Data the card spells out (a catalog, a list, prices,
+exact rules) is copied from there exactly, never made up. A long brief is a summary plus the
+paths of the files that hold the detail (docs/CONTRACTS.md, .prat-card.md), which the builder
+reads. If a part is too big to brief well, split it into smaller parts in the contract.
 
 Write several files per step. Call report_progress after each milestone (phase: the milestone's
 title, done: milestones finished, total: {total}) and keep your task list current (TodoWrite)

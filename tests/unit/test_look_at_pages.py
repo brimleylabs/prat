@@ -78,3 +78,27 @@ def test_the_details_checklist_reaches_the_reviewer() -> None:
     from prat.engine import screencheck
 
     assert screencheck.DETAILS in screencheck.TASTE and "62%" in screencheck.DETAILS
+
+
+def test_the_cards_whole_text_is_in_the_worktree_and_out_of_git(tmp_path: Path) -> None:
+    from prat.engine.orchestrator import CARD_FILE, _write_card_file
+
+    work = tmp_path / "work"
+    work.mkdir()
+    subprocess.run(["git", "init", "-q", str(work)], check=True)
+    goal = "Build Renew.\n\n## Appendix A: the seed catalog\n- Toll pass: about $25.00 monthly"
+    _write_card_file(work, "Renew", goal, "- totals per cycle", "Use the brief's catalog")
+    text = (work / CARD_FILE).read_text()
+    assert "Toll pass: about $25.00 monthly" in text and "- totals per cycle" in text
+    assert "Use the brief's catalog" in text
+    status = subprocess.run(["git", "-C", str(work), "status", "--porcelain"],
+                            capture_output=True, text=True, check=True).stdout  # fmt: skip
+    assert status == ""
+
+
+def test_builders_are_pointed_at_the_card_and_told_to_copy_its_data() -> None:
+    from prat import crew
+    from prat.engine.prompts import CARD_FILE_RULE
+
+    assert ".prat-card.md" in CARD_FILE_RULE and "copied exactly" in CARD_FILE_RULE
+    assert ".prat-card.md" in crew.HELPER_PROMPTS["builder"][1]

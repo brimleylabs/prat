@@ -1857,6 +1857,9 @@ class Engine:
                 ctx.journal.append("checkpoint", {"phase": phase, "commit": commit})
                 return f"PRAT saved your work so far ({str(commit or 'no changes')[:9]})."
 
+            _write_card_file(
+                ctx.worktree_path, ctx.title, ctx.goal, ctx.acceptance_criteria, ctx.feedback
+            )
             return crewing.prepare(
                 home=self.settings.home,
                 project=ctx.project_slug,
@@ -4153,6 +4156,26 @@ def _copy_pictures(shots: Path, out: Path, worktree: Path) -> list[str]:
     for png in sorted(shots.rglob("*.png")) if shots.is_dir() else []:
         shutil.copy2(png, out / png.name)
         names.append(png.name)
+    _keep_out_of_git(worktree, ".prat-screens/")
+    return names
+
+
+CARD_FILE = ".prat-card.md"
+
+
+def _write_card_file(
+    worktree: Path, title: str, goal: str, criteria: str, feedback: str | None
+) -> None:
+    """The card's whole text in the worktree (kept out of git), so the lead can point helpers at it
+    and they read the parts they build from: briefs are short, the card is not."""
+    parts = [f"# {title}", "", goal.strip(), "", "## Acceptance criteria", "", criteria.strip()]
+    if feedback and feedback.strip():
+        parts += ["", "## Feedback to act on", "", feedback.strip()]
+    (worktree / CARD_FILE).write_text("\n".join(parts) + "\n", encoding="utf-8")
+    _keep_out_of_git(worktree, CARD_FILE)
+
+
+def _keep_out_of_git(worktree: Path, entry: str) -> None:
     exclude = subprocess.run(
         ["git", "-C", str(worktree), "rev-parse", "--git-path", "info/exclude"],
         capture_output=True, text=True, check=False,
@@ -4161,10 +4184,10 @@ def _copy_pictures(shots: Path, out: Path, worktree: Path) -> list[str]:
         path = Path(exclude) if Path(exclude).is_absolute() else worktree / exclude
         path.parent.mkdir(parents=True, exist_ok=True)
         current = path.read_text() if path.exists() else ""
-        if ".prat-screens/" not in current.split():
-            path.write_text(current + ("" if current.endswith("\n") or not current else "\n")
-                            + ".prat-screens/\n")  # fmt: skip
-    return names
+        if entry not in current.split():
+            path.write_text(
+                current + ("" if current.endswith("\n") or not current else "\n") + f"{entry}\n"
+            )
 
 
 def _now() -> datetime:

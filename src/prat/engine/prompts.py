@@ -134,6 +134,12 @@ HANDOFF_RULE = (
     "big to describe well, break it into parts each defined on its own (docs/CONTRACTS.md); "
     "never leave part of it out."
 )
+CARD_FILE_RULE = (
+    "- The card's whole text (request, design, every appendix) is in .prat-card.md in the "
+    "worktree (not committed). Give each helper that path and the sections its part builds from. "
+    "Data the card spells out (catalogs, lists, prices, rules, wording) is copied exactly, never "
+    "replaced with made-up values."
+)
 WRITE_FILES_RULE = (
     "- Create and change files with the Write and Edit tools, never through a shell command "
     "(no `cat > file <<EOF`, no `python -c` that writes files): a long command is cut off and "
@@ -172,6 +178,7 @@ def builder_system_prompt(
         "screenshots, caches or dev credentials in it. Add them to .gitignore instead.",
         "- Keep the change to what the card asks for.",
         HANDOFF_RULE,
+        CARD_FILE_RULE,
         WRITE_FILES_RULE,
         SERVER_CHECK_RULE,
         "- If PRAT's policy denies a tool call, do not try to get around it: choose "
