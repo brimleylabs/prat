@@ -26,7 +26,12 @@ TRIAGE_OUTCOMES = ("one_card", "epic", "needs_info", "merge", "answered", "decli
 
 
 class HubError(Exception):
-    """The hub could not be reached or refused a request."""
+    """The hub could not be reached or refused a request. ``status``: the hub's HTTP status,
+    when it answered."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 class HubRefused(HubError):
@@ -108,7 +113,10 @@ class HubClient:
     def _ok(self, method: str, path: str, body: Any = None) -> httpx.Response:
         response = self._request(method, path, body)
         if response.status_code >= 400:
-            raise HubError(f"{method} {path}: the hub answered {response.status_code}")
+            raise HubError(
+                f"{method} {path}: the hub answered {response.status_code}",
+                status=response.status_code,
+            )
         return response
 
     # The runner API ------------------------------------------------------------------

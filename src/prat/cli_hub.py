@@ -124,6 +124,44 @@ def hub_sync(
         raise typer.Exit(1)
 
 
+@hub_app.command("adopt")
+def hub_adopt(
+    ctx: typer.Context,
+    card: Annotated[int, typer.Argument(help="The local card id.")],
+    hub_card: Annotated[str, typer.Argument(help="The hub card's id.")],
+    number: Annotated[
+        int | None, typer.Option(help="The hub card's number in its workspace.")
+    ] = None,
+) -> None:
+    """Link a card that already exists here to a hub card made for it (for example the cards
+    an approved new-project design filed, given hub records afterwards). The hub card is then
+    claimed and kept up to date like any other; no second local card is made."""
+    settings = _settings(ctx)
+    with _database(ctx) as (_, db), db.session() as session:
+        try:
+            local = store.get_card(session, card)
+        except store.NotFound as exc:
+            raise _fail(str(exc)) from exc
+        link = sync.link_for_local(settings, local.project.slug)
+        if link is None:
+            raise _fail(f"project {local.project.slug!r} is not linked to the hub (prat hub link)")
+        if session.scalars(select(HubCard).where(HubCard.card_id == local.id)).first():
+            raise _fail(f"card {card} is already linked to a hub card")
+        if session.scalars(select(HubCard).where(HubCard.hub_card_id == hub_card)).first():
+            raise _fail(f"hub card {hub_card} is already linked to a card here")
+        session.add(
+            HubCard(
+                card_id=local.id,
+                hub_card_id=hub_card,
+                workspace=link.workspace,
+                hub_project=link.hub_project,
+                number=number,
+            )
+        )
+        session.commit()
+    console.print(f"card {card} adopted hub card {escape(hub_card)}")
+
+
 @hub_app.command("approvals")
 def hub_approvals(
     ctx: typer.Context, card: Annotated[int, typer.Argument(help="The local card id.")]

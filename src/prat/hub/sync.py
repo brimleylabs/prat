@@ -29,6 +29,9 @@ log = logging.getLogger(__name__)
 
 HELD = "held_elsewhere"
 LINKED = "linked"
+# The hub refused a status change (409): its card and ours no longer agree, and repeating the
+# same event every pass would never succeed. Reported once; a person relinks or resolves it.
+DIVERGED = "diverged"
 # Local card state -> the hub status reported for it.
 HUB_STATUS = {
     CardStatus.RUNNING: "building",
@@ -210,7 +213,11 @@ def _push_card(
         if hub.state != LINKED or link_for_local(settings, card.project.slug) is None:
             return
         status, reason = card.status, card.status_reason or ""
-        if status in CLAIMING and not hub.claimed:
+        # A card adopted after it finished here (prat hub adopt) is claimed too, so its hub card
+        # can be walked to merged like the rest.
+        if (
+            status in CLAIMING or (status == CardStatus.DONE and hub.reported is None)
+        ) and not hub.claimed:
             if not client.claim(hub.hub_card_id, lease):
                 hub.state = HELD
                 report.held += 1
@@ -225,9 +232,19 @@ def _push_card(
             report.heartbeats += 1
         wanted = HUB_STATUS.get(status)
         if wanted and wanted != hub.reported:
-            before = PRECEDING.get(wanted)
-            for to_status in (before, wanted) if before and hub.reported != before else (wanted,):
-                client.event(hub.hub_card_id, to_status, reason if to_status == wanted else "")
+            for to_status in _path(hub.reported, wanted):
+                try:
+                    client.event(hub.hub_card_id, to_status, reason if to_status == wanted else "")
+                except HubError as exc:
+                    if exc.status != 409:
+                        raise
+                    hub.state = DIVERGED
+                    session.commit()
+                    report.problems.append(
+                        f"hub card {hub.hub_card_id}: the hub refused {hub.reported or 'start'} -> "
+                        f"{to_status}; this card is no longer reported (local status {status})"
+                    )
+                    return
                 hub.reported = to_status
                 report.events += 1
                 session.commit()
@@ -237,6 +254,18 @@ def _push_card(
                 client.packet(hub.hub_card_id, packet)
                 hub.packet_commit = packet["commit_sha"]
                 report.packets += 1
+
+
+def _path(reported: str | None, wanted: str) -> list[str]:
+    """The hub statuses to post, in order, to move a card from ``reported`` to ``wanted``: a
+    card that moved faster than a sync (or came back from sent_back) passes through each status
+    the hub expects before it, e.g. sent_back -> building -> in_review -> merged."""
+    path = [wanted]
+    current = wanted
+    while (before := PRECEDING.get(current)) is not None and before != reported:
+        path.insert(0, before)
+        current = before
+    return path
 
 
 def push_all(settings: Settings, db: Database, client: HubClient, report: SyncReport) -> None:

@@ -40,6 +40,7 @@ class FakeHub:
         self.triage: list[dict[str, Any]] = []
         self.requests: list[tuple[str, str, Any]] = []
         self.claim_status = 200
+        self.event_status = 200
         self.approvals: list[dict[str, Any]] = []
         self.failures = 0  # answer 500 this many times first
 
@@ -55,6 +56,8 @@ class FakeHub:
             return httpx.Response(200, json={"cards": self.cards, "triage": self.triage})
         if path.endswith("/claim"):
             return httpx.Response(self.claim_status)
+        if path.endswith("/events"):
+            return httpx.Response(self.event_status, json={})
         if path.endswith("/approvals"):
             return httpx.Response(200, json=self.approvals)
         return httpx.Response(200, json={})
@@ -628,3 +631,56 @@ async def test_the_board_shows_the_hub_number(
         tiles = {t.id: t for col in data.load_board(session, engine, None) for t in col.tiles}
     assert tiles[local_card(db)].hub_number == 41
     assert tiles[store_card].hub_number is None
+
+
+def test_a_card_catching_up_passes_through_each_status_the_hub_expects() -> None:
+    from prat.hub.sync import _path
+
+    assert _path("sent_back", "merged") == ["building", "in_review", "merged"]
+    assert _path("building", "merged") == ["in_review", "merged"]
+    assert _path("in_review", "merged") == ["merged"]
+    assert _path(None, "in_review") == ["building", "in_review"]
+    assert _path("in_review", "sent_back") == ["sent_back"]
+
+
+async def test_a_refused_status_change_is_reported_once_not_retried_forever(
+    linked: Settings, db: Database, hub: FakeHub
+) -> None:
+    hub.cards = [hub_card()]
+    await run_sync(linked, db, hub)
+    card_id = local_card(db)
+    move(db, card_id, CardStatus.READY, CardStatus.RUNNING)
+    await run_sync(linked, db, hub)
+    hub.event_status = 409
+    move(db, card_id, CardStatus.REVIEW)
+    first = await run_sync(linked, db, hub)
+    second = await run_sync(linked, db, hub)
+    assert any("refused" in p for p in first.problems)
+    assert not any("refused" in p for p in second.problems)
+    assert len(hub.posts("/events")) == 2  # building earlier, in_review refused once, then quiet
+
+
+async def test_an_adopted_card_is_reported_not_duplicated(
+    linked: Settings, db: Database, hub: FakeHub
+) -> None:
+    """A card that already exists here (filed by an approved new-project design) is linked to the
+    hub card made for it afterwards: no second card is made, and a finished one is walked to
+    merged on the hub."""
+    from prat.db.models import HubCard
+
+    link = linked.hub.link[0]
+    with db.session() as session:
+        project = store.get_project(session, link.project)
+        card = store.add_card(session, project, title="Foundation", goal="g", ready=True)
+        card_id = card.id
+        session.add(HubCard(card_id=card_id, hub_card_id="hc-7", workspace=link.workspace,
+                            hub_project=link.hub_project, number=7))  # fmt: skip
+        session.commit()
+    move(db, card_id, CardStatus.RUNNING, CardStatus.REVIEW, CardStatus.DONE)
+    hub.cards = [hub_card()]  # the hub lists the adopted card as ready work
+    report = await run_sync(linked, db, hub)
+    assert report.created == 0
+    with db.session() as session:
+        assert len(store.list_cards(session, store.get_project(session, link.project))) == 1
+    assert hub.posts("/claim") == [{"lease_seconds": 120}]
+    assert [e["to_status"] for e in hub.posts("/events")] == ["building", "in_review", "merged"]
