@@ -315,10 +315,28 @@ Choosing the stack:
 Milestones: the order the project gets built. The first is always the foundation: the skeleton
 of the chosen stack (framework, layout, configuration from environment variables, one page or
 endpoint that answers, tests and lint running), which PRAT's setup agent builds and makes
-checkable. Every later milestone is a feature that lands on its own and leaves the app working,
-with a goal an agent can build from and acceptance criteria a reviewer can check. Mark
-complexity high for a milestone too big for one agent; PRAT splits those into parts.
-Between 2 and {max_milestones} milestones in all; the first version only, not a roadmap.
+checkable, including the design system's tokens and base layout when the app has screens.
+
+Build experience first. The second milestone is the core experience, end to end: the thing the
+app is for, as a visitor first meets it, with real content for at least one item, finished to
+the design direction on a phone and a desktop. Someone should be able to open the site after it
+lands and want to use it. Breadth comes after that: more content, accounts, history, settings,
+admin. Never schedule accounts, back-office or data plumbing ahead of the core experience unless
+the app is only that. Hard parts of the core experience (animation, 3D, maps, charts) use the
+libraries the research found, never a hand-written engine.
+
+Every later milestone is a feature that lands on its own and leaves the app working, with a goal
+an agent can build from and acceptance criteria a reviewer can check. For any milestone a person
+sees, the acceptance criteria say how it must look and behave (layout on a phone and a desktop,
+states such as empty, loading and error, motion), not only that it works. Mark complexity high
+for a milestone too big for one agent; PRAT splits those into parts. Between 2 and
+{max_milestones} milestones in all; the first version only, not a roadmap.
+
+When the app has screens, give it a design direction: a point of view grounded in the subject
+(palette with light and dark values, a display and a body typeface that can be self-hosted,
+spacing and shape, motion), and list the pages PRAT should open to check every card (paths such
+as "/" and "/items/example"). Avoid generic templates: the result must not look like a default
+framework page.
 
 Be honest about what you do not know: anything the idea leaves open that changes the design goes
 in open_questions, with the assumption you made meanwhile.
@@ -335,6 +353,9 @@ Answer with JSON only, no prose before or after:
  "data": [{{"name": "table or entity", "fields": "key fields", "notes": "..."}}],
  "integrations": [{{"system": "...", "direction": "reads|writes|both", "how": "..."}}],
  "diagram": "a Mermaid flowchart of the components, data and integrations (no fences)",
+ "design": {{"direction": "the point of view in two or three sentences", "palette": "...",
+            "type": "display and body faces", "motion": "..."}},
+ "pages": ["/", "/a/page/with/real/content"],
  "risks": ["..."],
  "open_questions": [{{"question": "...", "assumption": "what the plan assumes until answered"}}],
  "milestones": [{{"title": "...", "goal": "...", "acceptance_criteria": "line one\\nline two",
@@ -450,6 +471,16 @@ def parse_proposal(text: str) -> dict[str, Any]:
         ).strip(),
         "risks": [_as_text(r) for r in data.get("risks") or [] if _as_text(r)],
         "open_questions": rows("open_questions", ("question", "assumption")),
+        "design": {
+            k: _as_text((data.get("design") or {}).get(k))
+            for k in ("direction", "palette", "type", "motion")
+            if isinstance(data.get("design"), dict)
+        },
+        "pages": [
+            p
+            for p in (_as_text(x) for x in (data.get("pages") or []))
+            if p.startswith("/") and len(p) <= 200
+        ][:12],
         "milestones": milestones,
     }
 
@@ -571,6 +602,12 @@ def architecture_markdown(proposal: Proposal) -> str:
             out.append(f"- **{label}:** {s[key]}")
     if s.get("reason"):
         out += ["", f"Why: {s['reason']}"]
+    design = p.get("design") or {}
+    if any(design.values()):
+        out += ["", "## Design direction", ""]
+        out += [f"- {k.capitalize()}: {v}" for k, v in design.items() if v]
+    if p.get("pages"):
+        out += ["", "## Pages PRAT checks", ""] + [f"- `{page}`" for page in p["pages"]]
     if p.get("ecosystem_fit"):
         out += ["", "## How it fits the ecosystem", "", p["ecosystem_fit"]]
     if p.get("diagram"):
@@ -674,7 +711,13 @@ the first milestone, exactly in the stack it names: {foundation_goal}
 Then make it runnable and checkable by PRAT the way any setup card does (.prat/setup.sh and
 .prat/project.toml with setup, test and lint gates and an environment whose health URL answers).
 Follow the ecosystem's conventions the design names (layout, configuration from environment
-variables, test framework). Build only the foundation: later milestones are their own cards."""
+variables, test framework). Build only the foundation: later milestones are their own cards.
+
+When the app has screens, the foundation also lays down the design direction from
+docs/ARCHITECTURE.md as a small design system (tokens for light and dark, the self-hosted faces, a
+base layout) and turns on PRAT's screen checks in .prat/project.toml: a [screens] section naming
+the environment and the pages listed there ({pages}), so every later card that changes the
+interface is opened and checked at phone and desktop widths."""
 
 
 ONTO_FOUNDATION_GOAL = """\
@@ -686,6 +729,12 @@ design below, then build the foundation, the first milestone, exactly in the sta
 
 Keep the project runnable and checkable by PRAT (.prat/project.toml gates and an environment whose
 health URL answers). Build only the foundation: later milestones are their own cards.
+
+When the app has screens, the foundation also lays down the design direction from the design
+below as a small design system (tokens for light and dark, the self-hosted faces, a base layout)
+and turns on PRAT's screen checks in .prat/project.toml: a [screens] section naming the
+environment and the pages listed ({pages}), so every later card that changes the interface is
+opened and checked at phone and desktop widths.
 
 The approved design (docs/ARCHITECTURE.md):
 
@@ -760,16 +809,21 @@ def milestone_cards(
 
     milestones = proposal.proposal["milestones"]
     first = milestones[0]
+    pages = ", ".join(proposal.proposal.get("pages") or ["/"])
+    design = proposal.proposal.get("design") or {}
+    direction = "; ".join(f"{k}: {v}" for k, v in design.items() if v)
     foundation = store.add_card(
         session,
         project,
         title=f"{first['title']} ({SETUP_TITLE.format(name=project.name)})",
         goal=(
             ONTO_FOUNDATION_GOAL.format(
-                foundation_goal=first["goal"], architecture=architecture_markdown(proposal)
+                foundation_goal=first["goal"],
+                architecture=architecture_markdown(proposal),
+                pages=pages,
             )
             if onto
-            else FOUNDATION_GOAL.format(foundation_goal=first["goal"])
+            else FOUNDATION_GOAL.format(foundation_goal=first["goal"], pages=pages)
         ),
         acceptance_criteria="\n".join(
             x for x in (first["acceptance_criteria"], SETUP_CRITERIA) if x
@@ -784,7 +838,12 @@ def milestone_cards(
             session,
             project,
             title=m["title"],
-            goal=m["goal"],
+            goal=m["goal"]
+            + (
+                f"\n\nFollow the design direction ({direction}) and docs/ARCHITECTURE.md."
+                if direction
+                else ""
+            ),
             acceptance_criteria=m["acceptance_criteria"],
             complexity=Complexity(m["complexity"]),
             kind=CardKind.EPIC if m["complexity"] == "high" else CardKind.CHANGE,
@@ -807,6 +866,7 @@ def create(
     make_database: Callable[[str], Any] | None = None,
     by: str = "person",
     onto: str | None = None,
+    skills_from: str = "",
 ) -> Proposal:
     """Approve a proposed project: create its repository, register it, file its cards.
 
@@ -847,6 +907,7 @@ def create(
             proposal.project = onto
             proposal.status = "created"
             proposal.note("created", f"cards {proposal.cards} filed onto project {onto}", "prat")
+            _note_skills(proposal, copy_skills(home, skills_from, onto))
         except Exception as exc:
             proposal.status = "proposed"
             proposal.error = f"filing the cards failed: {exc}"[:1000]
@@ -873,12 +934,18 @@ def create(
         proposal.project = proposal.slug
         proposal.status = "created"
         proposal.note("created", f"project {proposal.slug} with cards {proposal.cards}", "prat")
+        _note_skills(proposal, copy_skills(home, skills_from, proposal.slug))
     except Exception as exc:
         # Back to proposed, with the reason, so the person can fix the cause and approve again.
         proposal.status = "proposed"
         proposal.error = f"creating the project failed: {exc}"[:1000]
         proposal.note("failed", proposal.error, "prat")
     return save(home, proposal)
+
+
+def _note_skills(proposal: Proposal, names: list[str]) -> None:
+    if names:
+        proposal.note("skills", "skills given to the new project: " + ", ".join(names), "prat")
 
 
 # Entry points for the CLI and the web app ----------------------------------------------------
@@ -919,6 +986,27 @@ async def draft_for(settings: Any, db: Any, runtime: Any, proposal_id: str) -> P
     )
 
 
+def copy_skills(home: Path, template: str, slug: str) -> list[str]:
+    """Give a new project the skills a template project has earned (``new_project_skills_from``),
+    for example design and animation skills, so its agents carry them from the first card. A
+    skill the new project already has is left alone. Returns the names copied."""
+    import shutil
+
+    from prat.crew import project_skills
+
+    source, target = project_skills(home, template), project_skills(home, slug)
+    if not template or template == slug or not source.is_dir():
+        return []
+    copied = []
+    for skill in sorted(source.iterdir()):
+        if skill.name.startswith(template) or not (skill / "SKILL.md").is_file():
+            continue  # a skill named for the template project is about that project only
+        if not (target / skill.name).exists():
+            shutil.copytree(skill, target / skill.name)
+            copied.append(skill.name)
+    return copied
+
+
 def create_for(
     settings: Any, db: Any, proposal_id: str, by: str = "person", onto: str | None = None
 ) -> Proposal:
@@ -936,4 +1024,5 @@ def create_for(
         make_database=lambda slug: create_project_database(settings, slug),
         by=by,
         onto=onto,
+        skills_from=getattr(settings, "new_project_skills_from", "") or "",
     )

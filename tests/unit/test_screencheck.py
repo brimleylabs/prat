@@ -104,3 +104,22 @@ def test_a_builder_is_shown_the_rule_it_broke_with_pages_that_do_it_well() -> No
     assert told.count("https://") >= 2
     # Layout faults carry their own numbers and need no page to copy.
     assert "The rules behind these" not in screencheck.feedback({"/": [fault("b")]}, compared=True)
+
+
+def test_the_reviewer_judges_the_pictures_against_the_design_direction(tmp_path: Path) -> None:
+    from prat.engine import screencheck as sc
+
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "ARCHITECTURE.md").write_text(
+        "# X\n\n## Stack\n\nPython\n\n## Design direction\n\n"
+        "- Direction: Warm paper and ink\n\n## Data\n\nnone\n"
+    )
+    direction = sc.design_direction(tmp_path)
+    assert direction == "- Direction: Warm paper and ink"
+    shots = tmp_path / "shots"
+    shots.mkdir()
+    (shots / "home-390.png").write_bytes(b"png")
+    note = sc.review_note(shots, sc.Look(), {}, direction=direction)
+    assert "Does it look finished" in note and "Warm paper and ink" in note
+    assert "Does it look finished" not in sc.review_note(tmp_path / "none", sc.Look(), {})
+    assert sc.design_direction(tmp_path / "missing") == ""

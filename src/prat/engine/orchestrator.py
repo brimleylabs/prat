@@ -2401,7 +2401,10 @@ class Engine:
         if not found.looked:
             return None
         asked = sets if self.settings.design_standards else ()
-        note = screencheck.review_note(shots, found, fresh, sets=sets, known=known, asked=asked)
+        direction = await asyncio.to_thread(screencheck.design_direction, ctx.worktree_path)
+        note = screencheck.review_note(
+            shots, found, fresh, sets=sets, known=known, asked=asked, direction=direction
+        )
         await asyncio.to_thread(screencheck.write_note, ctx.run_dir, note)
         return screencheck.feedback(fresh, compared=known is not None) if fresh else None
 
@@ -3151,6 +3154,9 @@ class Engine:
             denied_commands=load_overlay(overlay_path(self.settings.home)).policy_denied_commands(),
             # The setup card's builder is the one agent that writes the project file.
             project_files=autonomy is None and ctx.is_setup,
+            # In the sandbox, installs reach the package registries only (egress proxy).
+            package_installs=self.settings.sandbox == "docker"
+            and self.settings.sandbox_package_installs,
         )
 
     def _guarded(

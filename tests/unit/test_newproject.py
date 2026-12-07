@@ -291,3 +291,49 @@ def test_research_that_fails_never_stops_the_draft(
     p = asyncio.run(newproject.draft_for(settings, db, FakeRuntime(script), p.id))
     assert p.status == "proposed" and p.research == ""
     assert any(h["kind"] == "warning" and "research" in h["text"] for h in p.history)
+
+
+def test_design_direction_and_pages_reach_the_document_and_every_card(
+    settings: Settings, db: Database, project: Project, tmp_path: Path
+) -> None:
+    settings.projects_dir = tmp_path / "projects"
+    reply = proposal_json()
+    reply["design"] = {"direction": "Warm paper and ink", "palette": "cream #f6f1e7, ink #1d1b16",
+                       "type": "Fraunces and Inter", "motion": "soft, purposeful"}  # fmt: skip
+    reply["pages"] = ["/", "/planes/dart", "not-a-path"]
+    p = newproject.start(
+        settings.home, title="Tracker", idea="Track signups by source for the team."
+    )
+    p = run_draft(settings, db, p.id, reply)
+    assert p.proposal["pages"] == ["/", "/planes/dart"]
+    doc = newproject.architecture_markdown(p)
+    assert "## Design direction" in doc and "Warm paper and ink" in doc and "`/planes/dart`" in doc
+    p = newproject.create_for(settings, db, p.id, onto=project.slug)
+    with db.session() as session:
+        cards = {
+            c.id: c for c in store.list_cards(session, store.get_project(session, project.slug))
+        }
+        foundation, later = cards[p.cards[0]], cards[p.cards[1]]
+        assert "[screens]" in foundation.goal and "/planes/dart" in foundation.goal
+        assert "Warm paper and ink" in later.goal
+
+
+def test_a_new_project_starts_with_the_template_projects_skills(
+    settings: Settings, db: Database, project: Project, tmp_path: Path
+) -> None:
+    from prat.crew import project_skills
+
+    settings.projects_dir = tmp_path / "projects"
+    for name in ("frontend-design", "animate", "template-only"):
+        folder = project_skills(settings.home, "template") / name
+        folder.mkdir(parents=True)
+        (folder / "SKILL.md").write_text(f"---\nname: {name}\n---\n")
+    settings.new_project_skills_from = "template"
+    p = newproject.start(
+        settings.home, title="Tracker", idea="Track signups by source for the team."
+    )
+    p = run_draft(settings, db, p.id, proposal_json())
+    p = newproject.create_for(settings, db, p.id, onto=project.slug)
+    got = sorted(x.name for x in project_skills(settings.home, project.slug).iterdir())
+    assert got == ["animate", "frontend-design"]
+    assert any(h["kind"] == "skills" for h in p.history)

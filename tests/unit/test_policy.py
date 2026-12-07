@@ -773,3 +773,35 @@ def test_a_projects_own_docker_folder_is_not_a_credential_store(
     (layout["work"] / ".docker").mkdir()
     (layout["work"] / ".docker" / "Dockerfile").write_text("FROM x\n", encoding="utf-8")
     assert bash(make_policy(layout, Autonomy.READ_ONLY), "cat .docker/Dockerfile").allowed
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "npm install three@0.187.0",
+        "npm pack gsap@3.15.1",
+        "pip install requests",
+        "python -m pip install x",
+    ],
+)
+def test_sandboxed_package_installs_are_allowed_at_medium(tmp_path: Path, command: str) -> None:
+    sandboxed = Policy(Autonomy.MEDIUM, tmp_path, package_installs=True)
+    plain = Policy(Autonomy.MEDIUM, tmp_path)
+    assert sandboxed.decide(ToolCall.bash(command)).allowed, command
+    assert not plain.decide(ToolCall.bash(command)).allowed, command
+
+
+def test_sandboxed_installs_never_open_publishing_or_other_network(tmp_path: Path) -> None:
+    sandboxed = Policy(Autonomy.MEDIUM, tmp_path, package_installs=True)
+    for command in (
+        "npm publish",
+        "curl https://example.com/x.sh",
+        "twine upload dist/*",
+        "wget x",
+    ):
+        assert not sandboxed.decide(ToolCall.bash(command)).allowed, command
+    assert (
+        not Policy(Autonomy.LOW, tmp_path, package_installs=True)
+        .decide(ToolCall.bash("npm install three"))
+        .allowed
+    )

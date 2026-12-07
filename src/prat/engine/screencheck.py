@@ -270,6 +270,35 @@ def feedback(fresh: Mapping[str, list[screens.Fault]], *, compared: bool) -> str
     return "\n".join(lines)
 
 
+DIRECTION_HEADING = re.compile(r"^##\s+Design direction\s*$", re.M | re.I)
+
+
+def design_direction(worktree: Path) -> str:
+    """The "## Design direction" section of the project's docs/ARCHITECTURE.md, or ""."""
+    try:
+        text = (worktree / "docs" / "ARCHITECTURE.md").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    found = DIRECTION_HEADING.search(text)
+    if found is None:
+        return ""
+    rest = text[found.end() :]
+    end = re.search(r"^##\s", rest, re.M)
+    return (rest[: end.start()] if end else rest).strip()[:3000]
+
+
+TASTE = """### Does it look finished, and like the design direction?
+Open every picture and judge it as a visitor would, at each width. Send the card back with specific
+fixes (which element, what to change, which token or face to use) when a page:
+- looks unstyled, like a default framework page or a wireframe, or like a generic template;
+- ignores the design direction below (palette, typefaces, shape, motion, mood);
+- has weak hierarchy: nothing draws the eye to what the page is for; text-only where the subject
+  calls for imagery, illustration or a visual of the thing itself;
+- is cramped or inconsistent: uneven spacing, mismatched sizes, misaligned edges, orphaned items;
+- would not make someone want to use it.
+Approve only what you would be glad to ship to a paying customer."""
+
+
 def review_note(
     shots: Path,
     found: Look,
@@ -278,8 +307,10 @@ def review_note(
     sets: tuple[str, ...] = ("design",),
     known: Known | None = None,
     asked: tuple[str, ...] | None = None,
+    direction: str = "",
 ) -> str:
-    """What the reviewer is told: where the pictures are, what is still wrong, what to ask."""
+    """What the reviewer is told: where the pictures are, what is still wrong, what to ask, and
+    whether the pages look finished against the project's design direction."""
     pictures = sorted(p.name for p in shots.glob("*.png")) if shots.is_dir() else []
     lines = ["## The screens this card changed"]
     if pictures:
@@ -306,6 +337,10 @@ def review_note(
     checklist = standards.reviewer_text(sets if asked is None else asked)
     if checklist:
         lines += ["", checklist]
+    if pictures:
+        lines += ["", TASTE]
+        if direction:
+            lines += ["", "The project's design direction (docs/ARCHITECTURE.md):", direction]
     return "\n".join(lines)
 
 

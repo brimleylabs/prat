@@ -214,6 +214,9 @@ class Settings(BaseSettings):
     # Before the architect drafts a new project, the researcher searches the web for libraries and
     # prior art for its hard parts (prat.newproject; about $1 a proposal).
     new_project_research: bool = True
+    # A project whose own skills (design, animation, ...) every new project starts with, for
+    # example "web-app-template". Empty: new projects start with PRAT's library only.
+    new_project_skills_from: str = ""
     # A command run in a new project's repository after its first commit to make and link its
     # remote, with {slug}, {name} and {path} filled in, for example
     # ["gh", "repo", "create", "you/{slug}", "--private", "--source", ".", "--push"].
@@ -262,6 +265,10 @@ class Settings(BaseSettings):
     )
     sandbox_build_timeout_seconds: int = Field(default=1800, ge=60, le=4 * 3600)
     sandbox_project_egress: Literal["none", "ecosystems"] = "ecosystems"
+    # With the sandbox on, agents may install and fetch packages (npm install, pip install, npm
+    # pack) at medium autonomy: the containers reach only the package registries. Off: installs
+    # need high autonomy, as without the sandbox.
+    sandbox_package_installs: bool = True
     # Role to model overrides, e.g. {builder = "claude-haiku-5-5"}.
     models: dict[str, str] = Field(default_factory=dict)
     # Role to effort overrides, e.g. {builder = "low"}: how hard a role's model works per step.

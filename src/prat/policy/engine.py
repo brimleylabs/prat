@@ -233,7 +233,7 @@ PACKAGE_INSTALL: Mapping[str, frozenset[str]] = {
     "pip": _words("install download wheel"),
     "pip3": _words("install download wheel"),
     "uv": _words("pip add sync run tool lock"),
-    "npm": _words("install i ci add update upgrade exec x create init dlx"),
+    "npm": _words("install i ci add update upgrade exec x create init dlx pack"),
     "pnpm": _words("install i add update up dlx create exec"),
     "yarn": _words("install add upgrade up dlx create"),
     "bun": _words("install i add update x create"),
@@ -373,6 +373,11 @@ class Policy:
     ``project_files``
         Lets the agent write ``.prat/``: only the setup agent, which proposes the project
         file, gets this.
+    ``package_installs``
+        Package installs and fetches (``npm install``, ``pip install``, ``npm pack``...) are
+        allowed at ``medium`` instead of ``high``. Set only when the commands run in the
+        sandbox, whose egress proxy reaches the package registries and nothing else.
+        Publishing stays denied and other network commands keep needing ``high``.
     ``denied_commands``
         Extra (pattern, reason) pairs, for example from the installation's
         overlay. A command whose name and arguments match a glob pattern is
@@ -393,8 +398,10 @@ class Policy:
         web_access: bool = False,
         denied_commands: Iterable[tuple[str, str]] = (),
         project_files: bool = False,
+        package_installs: bool = False,
     ) -> None:
         self.autonomy = autonomy
+        self.package_installs = package_installs
         self.denied_commands = [(pattern, reason) for pattern, reason in denied_commands]
         self.web_access = web_access
         self.workdir = paths.resolve(workdir)
@@ -767,6 +774,10 @@ class Policy:
         if name in NETWORK_COMMANDS:
             return self._require(Autonomy.HIGH, f"{name} uses the network")
         if name in PACKAGE_INSTALL and args and args[0] in PACKAGE_INSTALL[name]:
+            if self.package_installs:
+                return self._require(
+                    Autonomy.MEDIUM, f"{name} {args[0]} installs packages (sandboxed registries)"
+                )
             return self._require(Autonomy.HIGH, f"{name} {args[0]} installs packages")
         if name == "dd":
             for arg in args:
@@ -1090,7 +1101,8 @@ class Policy:
             module = args[1]
             rest = args[2:]
             if module in ("pip", "pip3") and rest and rest[0] in PACKAGE_INSTALL["pip"]:
-                return self._require(Autonomy.HIGH, f"pip {rest[0]} installs packages")
+                level = Autonomy.MEDIUM if self.package_installs else Autonomy.HIGH
+                return self._require(level, f"pip {rest[0]} installs packages")
             if module in ("twine",):
                 return Decision.deny("publishing is not allowed")
             if module in ("http.server", "smtpd"):
