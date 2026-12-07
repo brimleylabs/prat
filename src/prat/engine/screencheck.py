@@ -292,8 +292,9 @@ DETAILS = """Details people notice (each has slipped through before):
 - button or label text wrapping onto several lines, or cut off; numbers and units split;
 - fixed or sticky bars covering content, or content hidden behind them at the bottom;
 - empty, placeholder or broken images; missing icons; layout jumping as fonts load;
-- dark mode: every page readable, no light-only colours (check it in code when the pictures
-  show light mode only, and say that you did);
+- dark mode: every page readable, no light-only colours; the pictures named *-dark.png show
+  each page with the browser asking for dark mode (an app without a dark theme looks the same
+  there; check the theme switch in code too);
 - forms: errors next to the field, values kept after an error, focus visible, tap targets
   at least 44 px on the phone;
 - text that only makes sense to a developer (ids, raw dates, "None", debug wording)."""

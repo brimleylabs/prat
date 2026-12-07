@@ -91,3 +91,48 @@ def test_the_report_groups_faults_and_names_each_width_once() -> None:
     assert text.count("button.icon") == 1
     assert "Target too small to press (WCAG 2.2 2.5.8 Target Size (Minimum))" in text
     assert "[at 390 px, 1280 px]" in text
+
+
+def test_dark_mode_adds_only_the_colour_faults_only_dark_mode_has(monkeypatch: Any) -> None:
+    from prat import pagecheck
+
+    text = {"control": False, "text": "Note"}
+    light = page(
+        box(1, "p.note", 10, 10, 200, 20, **text, colour=[40, 40, 40], behind=[255, 255, 255]),
+        box(2, "p.hint", 10, 40, 200, 20, **text, colour=[153, 153, 153], behind=[255, 255, 255]),
+        box(3, "button.tiny", 10, 70, 18, 18),
+    )
+    dark = {
+        **page(
+            box(1, "p.note", 10, 10, 200, 20, **text, colour=[40, 40, 40], behind=[20, 20, 20]),
+            box(2, "p.hint", 10, 40, 200, 20, **text, colour=[90, 90, 90], behind=[255, 255, 255]),
+            box(3, "button.tiny", 10, 70, 18, 18),
+        ),
+        "scheme": "dark",
+    }
+    # On its own, a dark page reports colour faults only (its layout is the light page's).
+    assert {f.rule for f in screens.faults(dark)} == {"contrast"}
+    asked: dict[str, Any] = {}
+
+    def measure(url: str, **kw: Any) -> list[dict[str, Any]]:
+        asked.update(kw)
+        return [light, dark]
+
+    monkeypatch.setattr(screens, "measure", measure)
+    checked = pagecheck.check_page("http://x/", widths=(390,), shots="pictures")
+    said = [
+        (f.rule, f.element.split(" ")[0], f.detail.startswith("in dark mode"))
+        for f in checked.faults
+    ]
+    assert asked["dark"] is True  # pictures taken: dark mode too
+    assert ("contrast", "p.note", True) in said  # dark text on a dark ground: dark mode only
+    assert ("contrast", "p.hint", False) in said and (
+        "contrast",
+        "p.hint",
+        True,
+    ) not in said  # said once
+    assert [s for s in said if s[0] != "contrast"] and not any(
+        s[2] and s[0] != "contrast" for s in said
+    )
+    pagecheck.check_page("http://x/", widths=(390,))
+    assert asked["dark"] is False  # no pictures (an evaluation, a quick look): light only

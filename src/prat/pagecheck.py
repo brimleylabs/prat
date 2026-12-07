@@ -1025,19 +1025,29 @@ def check_page(
     shots: Any = None,
     name: str = "page",
     sets: Sequence[str] = ("design",),
+    dark: bool | None = None,
 ) -> Checked:
     """Open ``url`` at each width and return everything wrong with it for the standard sets
-    asked for: where its elements are (prat.screens), and what the document is."""
+    asked for: where its elements are (prat.screens), and what the document is. ``dark`` (on
+    by default whenever pictures are taken) opens each width in dark mode as well and adds the
+    colour faults only dark mode has."""
     from prat import screens
 
     pages = screens.measure(
-        url, widths=widths, wait_ms=wait_ms, shots=shots, name=name, before=watch, after=gather
-    )
+        url, widths=widths, wait_ms=wait_ms, shots=shots, name=name, before=watch, after=gather,
+        dark=shots is not None if dark is None else dark,
+    )  # fmt: skip
     found: list[Fault] = []
+    light: set[tuple[str, int, str]] = set()
     for page in pages:
         if "design" in sets:
-            found += screens.faults(page)
-        if brand is not None and not brand.empty:
+            for fault in screens.faults(page):
+                if page.get("scheme") != "dark":
+                    light.add((fault.rule, fault.width, fault.element))
+                elif (fault.rule, fault.width, fault.element) in light:
+                    continue  # the same fault in both modes: said once
+                found.append(fault)
+        if brand is not None and not brand.empty and page.get("scheme") != "dark":
             found += screens.brand_faults(page, brand)
     facts = pages[0].get("facts") if pages else None
     if not facts:

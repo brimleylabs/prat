@@ -177,8 +177,19 @@ def _label(box: Mapping[str, Any]) -> str:
     return f"{box['name']} ({text!r})" if text else str(box["name"])
 
 
+DARK_RULES = ("contrast",)
+
+
 def faults(page: Mapping[str, Any]) -> list[Fault]:
-    """What is wrong on one measured page (the value :data:`COLLECT_JS` returns)."""
+    """What is wrong on one measured page (the value :data:`COLLECT_JS` returns). A page measured
+    in dark mode has the light page's layout, so only its colour faults are its own."""
+    if page.get("scheme") == "dark":
+        light = faults({k: v for k, v in page.items() if k != "scheme"})
+        return [
+            Fault(f.rule, f.width, f.element, "in dark mode: " + f.detail, f.standard)
+            for f in light
+            if f.rule in DARK_RULES
+        ]
     width = int(page["width"])
     boxes = list(page.get("boxes") or [])
     found: list[Fault] = []
@@ -421,9 +432,12 @@ def measure(
     name: str = "page",
     before: Any = None,
     after: Any = None,
+    dark: bool = False,
 ) -> list[dict[str, Any]]:
     """Open ``url`` at each width and return what was measured there, one page per width. With
     ``shots`` (a folder), a full-page picture of each is saved in it as ``<name>-<width>.png``.
+    With ``dark``, each width is opened again with the browser asking for dark mode: that page
+    is measured too (``"scheme": "dark"``) and pictured as ``<name>-<width>-dark.png``.
     ``before`` is called with the first page before it loads and ``after`` with that page, what
     ``before`` returned and the response, once it has; what ``after`` returns is kept under
     ``"facts"`` (prat.pagecheck reads the document that way, on a load nothing has scrolled).
@@ -452,6 +466,18 @@ def measure(
                     shots.mkdir(parents=True, exist_ok=True)
                     page.screenshot(path=str(shots / f"{name}-{int(width)}.png"), full_page=True)
                 page.close()
+                if dark:
+                    page = browser.new_page(
+                        viewport={"width": int(width), "height": height}, color_scheme="dark"
+                    )
+                    page.goto(url, wait_until="networkidle", timeout=timeout_ms)
+                    page.wait_for_timeout(wait_ms)
+                    pages.append({**page.evaluate(COLLECT_JS), "scheme": "dark"})
+                    if shots is not None:
+                        page.screenshot(
+                            path=str(shots / f"{name}-{int(width)}-dark.png"), full_page=True
+                        )
+                    page.close()
         finally:
             browser.close()
     return pages
