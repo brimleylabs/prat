@@ -78,6 +78,8 @@ class Proposal:
     project: str | None = None
     cards: list[int] = field(default_factory=list)
     error: str = ""
+    # What the researcher found on the web for this idea (libraries, prior art), for the architect.
+    research: str = ""
     created_at: float = field(default_factory=time.time)
     updated_at: float = field(default_factory=time.time)
     by: str = "person"
@@ -259,6 +261,37 @@ def ecosystem_text(neighbours: Sequence[Neighbour], house_stack: str) -> str:
 
 # The architect ------------------------------------------------------------------------------
 
+RESEARCH_BUDGET_USD = 1.5
+RESEARCH_TURNS = 30
+MAX_RESEARCH_CHARS = 12000
+RESEARCH_ROLE = """\
+You are PRAT's researcher, working for its architect. A person has an idea for a new application.
+Before the architect designs it, find out what already exists so it is not built by hand: for each
+part of the idea that is hard to build well (animation, 3D, charts, maps, drag and drop, rich text,
+PDF or image generation, search, payments, real-time updates, authentication, anything with a
+mature library or service), search the web for the best-maintained libraries and open-source
+projects that solve it, and read their own pages. You cannot change anything; you only read.
+
+For each part, report: the candidates (name, latest version, license, whether it is actively
+maintained, size, whether it works without a JavaScript build step and can be self-hosted as
+files, and anything that rules it out), open-source projects that already do something close, and
+your recommendation with the reason. Note costs or license traps plainly. Prefer what fits the
+house stack given below. Cite the URLs you read. Be concise: plain text under 1500 words, no
+JSON."""
+
+
+def research_prompt(proposal: Proposal, house_stack: str) -> str:
+    parts = [f"# The idea: {proposal.title}", proposal.idea]
+    if proposal.users:
+        parts += ["", f"Who it is for: {proposal.users}"]
+    if proposal.constraints:
+        parts += ["", f"Constraints the person gave: {proposal.constraints}"]
+    if house_stack:
+        parts += ["", f"The house stack: {house_stack}"]
+    parts += ["", "Research the hard parts of this idea and report as described."]
+    return "\n".join(parts)
+
+
 ARCHITECT_ROLE = """\
 You are PRAT's architect. A person has an idea for a new application. Propose how to build it so
 that PRAT's agents can build it card by card, and so that it fits the ecosystem it joins.
@@ -318,6 +351,17 @@ def architect_prompt(proposal: Proposal) -> str:
         parts += ["", f"Who it is for: {proposal.users}"]
     if proposal.constraints:
         parts += ["", f"Constraints the person gave: {proposal.constraints}"]
+    if proposal.research:
+        parts += [
+            "",
+            "# What the researcher found (libraries and prior art, with sources)",
+            proposal.research,
+            "",
+            "Prefer a well-maintained library the research found over writing the same thing by "
+            "hand, unless it breaks a constraint. In the stack's reason, name each library you "
+            "chose with its version and license, and say why you rejected the main alternatives. "
+            "Front-end libraries are vendored as files into the app (no CDN).",
+        ]
     feedback = [h for h in proposal.history if h["kind"] == "feedback"]
     if proposal.proposal and feedback:
         parts += [
@@ -419,8 +463,12 @@ async def draft(
     house_stack: str,
     projects_root: Path,
     model: str | None,
+    research: bool = False,
+    research_model: str | None = None,
 ) -> Proposal:
-    """Run the architect for a proposal that is drafting; it ends proposed (or failed)."""
+    """Run the architect for a proposal that is drafting; it ends proposed (or failed). With
+    ``research``, the researcher first looks on the web for libraries and prior art (once per
+    proposal); its findings go into the architect's brief. Research failing never stops a draft."""
     from prat.domain import Autonomy
     from prat.policy import Policy
     from prat.runtime.base import READ_TOOLS, AgentTask, Budget
@@ -430,6 +478,10 @@ async def draft(
     if proposal.status != "drafting":
         raise NewProjectError(f"the proposal is {proposal.status}, not drafting")
     await asyncio.to_thread(projects_root.mkdir, parents=True, exist_ok=True)
+    if research and not proposal.research:
+        proposal = await _research(
+            home, proposal, runtime, house_stack, projects_root, research_model
+        )
     task = AgentTask(
         prompt=architect_prompt(proposal),
         system_prompt="\n\n".join(
@@ -458,6 +510,43 @@ async def draft(
         proposal.status = "failed"
         proposal.error = str(exc)[:1000]
         proposal.note("failed", proposal.error, "architect")
+    return save(home, proposal)
+
+
+async def _research(
+    home: Path,
+    proposal: Proposal,
+    runtime: Any,
+    house_stack: str,
+    projects_root: Path,
+    model: str | None,
+) -> Proposal:
+    """The researcher's web findings for the idea, saved on the proposal (empty on failure)."""
+    from prat.improve.research import research_policy
+    from prat.runtime.base import RESEARCH_TOOLS, AgentTask, Budget
+    from prat.runtime.session import collect
+
+    task = AgentTask(
+        prompt=research_prompt(proposal, house_stack),
+        system_prompt=RESEARCH_ROLE,
+        workdir=projects_root,
+        allowed_tools=RESEARCH_TOOLS,
+        policy=research_policy(projects_root),
+        budget=Budget(max_usd=RESEARCH_BUDGET_USD, max_turns=RESEARCH_TURNS),
+        model=model,
+        metadata={"role": "researcher", "proposal": proposal.id},
+    )
+    try:
+        out = await collect(runtime, task)
+    except Exception as exc:  # research is a help, never a gate
+        proposal = get(home, proposal.id)
+        proposal.note("warning", f"research could not run: {exc}"[:500], "researcher")
+        return save(home, proposal)
+    proposal = get(home, proposal.id)
+    proposal.cost_usd = round(proposal.cost_usd + (out.cost_usd or 0.0), 6)
+    proposal.research = (out.final_text or "").strip()[:MAX_RESEARCH_CHARS]
+    if proposal.research:
+        proposal.note("research", proposal.research[:300], "researcher")
     return save(home, proposal)
 
 
@@ -795,6 +884,14 @@ def create(
 # Entry points for the CLI and the web app ----------------------------------------------------
 
 
+def research_model(settings: Any) -> str:
+    from prat.model_registry import Role, resolve_model
+    from prat.overlay import load_overlay, overlay_path
+
+    models = load_overlay(overlay_path(settings.home)).models_under(settings.models)
+    return resolve_model(Role.RESEARCHER, settings_models=models)
+
+
 def architect_model(settings: Any) -> str:
     from prat.model_registry import Role, resolve_model
     from prat.overlay import load_overlay, overlay_path
@@ -817,6 +914,8 @@ async def draft_for(settings: Any, db: Any, runtime: Any, proposal_id: str) -> P
         house_stack=settings.new_project_stack,
         projects_root=onboard.projects_dir(settings),
         model=architect_model(settings),
+        research=bool(getattr(settings, "new_project_research", False)),
+        research_model=research_model(settings),
     )
 
 

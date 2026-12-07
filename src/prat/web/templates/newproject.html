@@ -83,6 +83,12 @@
     </div>
 
     <aside class="np-side">
+      {% if p.research %}
+      <section class="panel" aria-labelledby="np-res">
+        <header class="panel-head"><h2 id="np-res">What the researcher found</h2></header>
+        <details class="panel-body"><summary class="small">Libraries and prior art the architect weighed</summary><p class="pre small">{{ p.research }}</p></details>
+      </section>
+      {% endif %}
       {% if plan.open_questions %}
       <section class="panel" aria-labelledby="np-q">
         <header class="panel-head"><h2 id="np-q">Open questions</h2></header>

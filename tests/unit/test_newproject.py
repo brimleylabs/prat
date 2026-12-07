@@ -238,3 +238,56 @@ def test_show_json_lines_milestones_up_with_cards(
     shown = jsonlib.loads(result.output)
     assert shown["project"] == project.slug and shown["cards"] == p.cards
     assert len(shown["milestones"]) == len(p.cards) and shown["milestones"][1]["depends_on"] == [0]
+
+
+def test_the_researcher_briefs_the_architect_and_only_it_has_the_web(
+    settings: Settings, db: Database, tmp_path: Path
+) -> None:
+    from prat.runtime import WEB_TOOLS
+    from prat.runtime.fake import FakeScript
+
+    settings.projects_dir = tmp_path / "projects"
+    seen: list[Any] = []
+
+    def script(task: Any) -> FakeScript:
+        seen.append(task)
+        if task.metadata.get("role") == "researcher":
+            return FakeScript.parse(
+                [{"op": "finish", "message": "Animation: GSAP 3.13, no-charge license."}]
+            )
+        return FakeScript.parse([{"op": "finish", "message": json.dumps(proposal_json())}])
+
+    p = newproject.start(
+        settings.home, title="Tracker", idea="Track signups by source for the team."
+    )
+    p = asyncio.run(newproject.draft_for(settings, db, FakeRuntime(script), p.id))
+    assert p.status == "proposed" and "GSAP 3.13" in p.research
+    researcher, architect = seen
+    assert set(researcher.allowed_tools) >= WEB_TOOLS and not WEB_TOOLS & set(
+        architect.allowed_tools
+    )
+    assert "GSAP 3.13" in architect.prompt and "vendored as files" in architect.prompt
+    # Research runs once per proposal: a revision reuses it.
+    p = newproject.ask_for_changes(settings.home, p.id, "Call it Signup Ledger")
+    asyncio.run(newproject.draft_for(settings, db, FakeRuntime(script), p.id))
+    assert [t.metadata.get("role") for t in seen[2:]] == ["architect"]
+
+
+def test_research_that_fails_never_stops_the_draft(
+    settings: Settings, db: Database, tmp_path: Path
+) -> None:
+    from prat.runtime.fake import FakeScript
+
+    settings.projects_dir = tmp_path / "projects"
+
+    def script(task: Any) -> FakeScript:
+        if task.metadata.get("role") == "researcher":
+            raise RuntimeError("the web is down")
+        return FakeScript.parse([{"op": "finish", "message": json.dumps(proposal_json())}])
+
+    p = newproject.start(
+        settings.home, title="Tracker", idea="Track signups by source for the team."
+    )
+    p = asyncio.run(newproject.draft_for(settings, db, FakeRuntime(script), p.id))
+    assert p.status == "proposed" and p.research == ""
+    assert any(h["kind"] == "warning" and "research" in h["text"] for h in p.history)

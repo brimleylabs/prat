@@ -211,6 +211,9 @@ class Settings(BaseSettings):
     # New projects (prat.newproject). The house stack: what new applications are built with, in
     # plain words the architect follows unless an idea truly needs something else.
     new_project_stack: str = ""
+    # Before the architect drafts a new project, the researcher searches the web for libraries and
+    # prior art for its hard parts (prat.newproject; about $1 a proposal).
+    new_project_research: bool = True
     # A command run in a new project's repository after its first commit to make and link its
     # remote, with {slug}, {name} and {path} filled in, for example
     # ["gh", "repo", "create", "you/{slug}", "--private", "--source", ".", "--push"].
