@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -29,9 +30,11 @@ log = logging.getLogger(__name__)
 
 HELD = "held_elsewhere"
 LINKED = "linked"
-# The hub refused a status change (409): its card and ours no longer agree, and repeating the
-# same event every pass would never succeed. Reported once; a person relinks or resolves it.
-DIVERGED = "diverged"
+# A status change the hub refused (409) is often "not yet" (merged waits for a person's
+# approval) and sometimes "never" (the hub sent the card back): either way it is reported once
+# and tried again quietly every REFUSED_RETRY_SECONDS, never every pass.
+REFUSED_RETRY_SECONDS = 120
+_refused: dict[tuple[str, str], float] = {}
 # Local card state -> the hub status reported for it.
 HUB_STATUS = {
     CardStatus.RUNNING: "building",
@@ -233,18 +236,26 @@ def _push_card(
         wanted = HUB_STATUS.get(status)
         if wanted and wanted != hub.reported:
             for to_status in _path(hub.reported, wanted):
+                key = (hub.hub_card_id, to_status)
+                if (
+                    time.monotonic() - _refused.get(key, -REFUSED_RETRY_SECONDS)
+                    < REFUSED_RETRY_SECONDS
+                ):
+                    return  # refused a moment ago: wait before asking again
                 try:
                     client.event(hub.hub_card_id, to_status, reason if to_status == wanted else "")
                 except HubError as exc:
                     if exc.status != 409:
                         raise
-                    hub.state = DIVERGED
-                    session.commit()
-                    report.problems.append(
-                        f"hub card {hub.hub_card_id}: the hub refused {hub.reported or 'start'} -> "
-                        f"{to_status}; this card is no longer reported (local status {status})"
-                    )
+                    if key not in _refused:
+                        report.problems.append(
+                            f"hub card {hub.hub_card_id}: the hub refused {hub.reported or 'start'}"
+                            f" -> {to_status} (local status {status}); trying again every "
+                            f"{REFUSED_RETRY_SECONDS} s without logging"
+                        )
+                    _refused[key] = time.monotonic()
                     return
+                _refused.pop(key, None)
                 hub.reported = to_status
                 report.events += 1
                 session.commit()

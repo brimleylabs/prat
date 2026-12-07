@@ -643,21 +643,30 @@ def test_a_card_catching_up_passes_through_each_status_the_hub_expects() -> None
     assert _path("in_review", "sent_back") == ["sent_back"]
 
 
-async def test_a_refused_status_change_is_reported_once_not_retried_forever(
-    linked: Settings, db: Database, hub: FakeHub
+async def test_a_refused_status_change_is_logged_once_and_retried_quietly(
+    linked: Settings, db: Database, hub: FakeHub, monkeypatch: Any
 ) -> None:
+    """merged waits for a person's approval on the hub: a refusal is "not yet". It is logged once,
+    asked again only every REFUSED_RETRY_SECONDS, and goes through once the hub allows it."""
+    clock = [1000.0]
+    monkeypatch.setattr(sync.time, "monotonic", lambda: clock[0])
+    sync._refused.clear()
     hub.cards = [hub_card()]
     await run_sync(linked, db, hub)
     card_id = local_card(db)
-    move(db, card_id, CardStatus.READY, CardStatus.RUNNING)
+    move(db, card_id, CardStatus.READY, CardStatus.RUNNING, CardStatus.REVIEW)
     await run_sync(linked, db, hub)
     hub.event_status = 409
-    move(db, card_id, CardStatus.REVIEW)
+    move(db, card_id, CardStatus.DONE)
     first = await run_sync(linked, db, hub)
     second = await run_sync(linked, db, hub)
-    assert any("refused" in p for p in first.problems)
-    assert not any("refused" in p for p in second.problems)
-    assert len(hub.posts("/events")) == 2  # building earlier, in_review refused once, then quiet
+    assert sum("refused" in p for p in first.problems) == 1 and second.problems == []
+    tried = len(hub.posts("/events"))
+    clock[0] += sync.REFUSED_RETRY_SECONDS + 1
+    hub.event_status = 200  # the outcome was approved meanwhile
+    await run_sync(linked, db, hub)
+    sent = [e["to_status"] for e in hub.posts("/events")]
+    assert len(sent) == tried + 1 and sent[-1] == "merged"
 
 
 async def test_an_adopted_card_is_reported_not_duplicated(
