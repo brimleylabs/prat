@@ -295,3 +295,27 @@ def test_refused_files_never_reach_docker(tmp_path: Path, monkeypatch: Any) -> N
     with pytest.raises(SandboxError, match="cannot be built"):
         images.build(settings_at(tmp_path), dockerfile)
     assert docker.calls == []
+
+
+def test_racing_builders_of_one_card_get_their_own_sandbox_names(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """A sandbox's cleanup removes every container with its name: two worktrees of one card
+    sharing a name meant one builder finishing killed the other's gates (exit 137)."""
+    from types import SimpleNamespace
+
+    from prat.engine import orchestrator
+
+    names: list[str] = []
+    monkeypatch.setattr(
+        orchestrator, "sandbox_for", lambda settings, **kw: names.append(kw["name"])
+    )
+    owner = SimpleNamespace(settings=settings_at(tmp_path))
+    spec = parse_spec('name = "x"\n')
+    for folder in ("card-22", "card-22-rival-b", "elsewhere"):
+        ctx = SimpleNamespace(
+            project_slug="planes", card_id=22, worktree_path=tmp_path / folder,
+            is_setup=False, project_spec=spec,
+        )  # fmt: skip
+        orchestrator.Engine._sandbox(owner, ctx, {}, spec)  # type: ignore[arg-type]
+    assert names == ["planes-card-22", "planes-card-22-rival-b", "planes-card-22-elsewhere"]

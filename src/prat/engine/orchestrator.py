@@ -3112,10 +3112,20 @@ class Engine:
         self, ctx: _Ctx, env: Mapping[str, str], spec: ProjectSpec | None = None
     ) -> Sandbox | None:
         """The card's sandbox when the installation uses one. The setup card installs
-        dependencies, so its containers have the network; no other card's do."""
+        dependencies, so its containers have the network; no other card's do.
+
+        Each worktree gets its own sandbox name: a sandbox's cleanup removes every container
+        carrying its name, so racing builders of one card (each in its own worktree) must
+        never share one, or one finishing kills the other's running gates."""
+        name = f"{ctx.project_slug}-card-{ctx.card_id}"
+        lead = f"card-{ctx.card_id}"
+        if ctx.worktree_path.name != lead and ctx.worktree_path.name.startswith(lead + "-"):
+            name += ctx.worktree_path.name[len(lead) :]
+        elif ctx.worktree_path.name != lead:
+            name += "-" + ctx.worktree_path.name
         return sandbox_for(
             self.settings,
-            name=f"{ctx.project_slug}-card-{ctx.card_id}",
+            name=name,
             workdir=ctx.worktree_path,
             network=ctx.is_setup,
             env=env,
