@@ -1859,6 +1859,9 @@ class Engine:
                 ctx.journal.append("checkpoint", {"phase": phase, "commit": commit})
                 return f"PRAT saved your work so far ({str(commit or 'no changes')[:9]})."
 
+            async def ask(question: str, why: str) -> str:
+                return await self._ask_and_wait(ctx, question, why)
+
             _write_card_file(
                 ctx.worktree_path, ctx.title, ctx.goal, ctx.acceptance_criteria, ctx.feedback
             )
@@ -1879,12 +1882,47 @@ class Engine:
                 job_status=job_status,
                 look_at_pages=look_at_pages,
                 checkpoint=checkpoint,
+                ask=ask,
                 continuity=self.settings.continuity,
                 continuity_with=self.settings.continuity_with,
             )
         except Exception:
             log.exception("could not assemble the crew for run %s", ctx.run_id)
             return None
+
+    async def _ask_and_wait(self, ctx: _Ctx, question: str, why: str) -> str:
+        """Put the agent's question on the card for its supervisor (or a person) and wait for the
+        answer, up to question_wait_seconds; a stop ends the wait at once."""
+        with self.db.session() as session:
+            card = store.get_card(session, ctx.card_id)
+            asked = store.ask_question(
+                session, card, question, why=why, agent="builder", run_id=ctx.run_id
+            )
+            question_id = asked.id
+            session.commit()
+        ctx.journal.append("question.asked", {"id": question_id, "question": question[:500]})
+        if ctx.run_id is not None:
+            self._live(ctx.run_id, "waiting_for", f"an answer to: {question[:120]}")
+        deadline = time.monotonic() + self.settings.question_wait_seconds
+        try:
+            while time.monotonic() < deadline:
+                with self.db.session() as session:
+                    answer = store.answer_to(session, question_id)
+                    if answer is not None:
+                        ctx.journal.append("question.answered", {"id": question_id})
+                        return f"Answer from your supervisor:\n\n{answer.body}"
+                active = self._active.get(ctx.card_id)
+                if active is not None and active.cancel_requested:
+                    return "The run is stopping; no answer came."
+                await asyncio.sleep(QUESTION_POLL_SECONDS)
+        finally:
+            if ctx.run_id is not None:
+                self._live(ctx.run_id, "waiting_for", None)
+        return (
+            f"No answer yet to question {question_id}. Carry on with what you can and choose a "
+            "safe default; say so in your summary. If the answer comes later it reaches your "
+            "next run."
+        )
 
     def _live(self, run_id: int, key: str, value: Any) -> None:
         """Set one live value for mission control (a tool's progress, the lead's name)."""
@@ -4209,6 +4247,7 @@ class Engine:
 
 
 AUTO_REWORK = "auto_rework"
+QUESTION_POLL_SECONDS = 5.0
 
 
 def _auto_rework_note(run: Run, target: CardStatus) -> str | None:

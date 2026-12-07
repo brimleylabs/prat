@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import io
+import json
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -1022,6 +1023,58 @@ def card_stop(ctx: typer.Context, card_id: int) -> None:
         except store.NotFound as exc:
             raise _fail(str(exc)) from exc
         console.print("stopped; the card is kept" if changed else "no run to stop")
+
+
+@card_app.command("questions")
+def card_questions(
+    ctx: typer.Context,
+    as_json: Annotated[bool, typer.Option("--json", help="JSON lines for a program.")] = False,
+) -> None:
+    """Questions agents asked while working (ask_supervisor) that still wait for an answer."""
+    with _database(ctx) as (_, db), db.session() as session:
+        rows = store.open_questions(session)
+        out = [
+            {
+                "id": q.id,
+                "card": q.card_id,
+                "project": q.card.project.slug,
+                "card_title": q.card.title,
+                "question": q.body,
+                "why": (q.data or {}).get("why", ""),
+                "asked_at": q.created_at.isoformat() if q.created_at else None,
+            }
+            for q in rows
+        ]
+    if as_json:
+        for item in out:
+            print(json.dumps(item))  # one line each, for the supervisor
+        return
+    if not out:
+        console.print("no open questions")
+    for item in out:
+        where = f"card {item['card']} ({item['project']})"
+        console.print(f"question {item['id']} on {where}: {escape(item['question'])}")
+        console.print(f"  why: {escape(item['why'])}")
+
+
+@card_app.command("answer")
+def card_answer(
+    ctx: typer.Context,
+    question_id: int,
+    text: Annotated[
+        str,
+        typer.Argument(help="The answer. Facts, schemas and made-up examples; no personal data."),
+    ],
+    by: Annotated[str, typer.Option(help="Who answers.")] = "supervisor",
+) -> None:
+    """Answer an agent's question; a run waiting for it gets it at once."""
+    with _database(ctx) as (_, db), db.session() as session:
+        try:
+            store.answer_question(session, question_id, text, by=by)
+        except (store.NotFound, ValueError) as exc:
+            raise _fail(str(exc)) from exc
+        session.commit()
+    console.print(f"question {question_id} answered")
 
 
 @card_app.command("comment")

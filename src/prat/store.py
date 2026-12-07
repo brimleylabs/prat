@@ -388,3 +388,44 @@ def latest_run(session: Session, card: Card) -> Run | None:
 def events_for_card(session: Session, card: Card) -> list[Event]:
     query = select(Event).where(Event.card_id == card.id).order_by(Event.id)
     return list(session.scalars(query))
+
+
+# Questions an agent asks during a run (ask_supervisor), answered by a supervisor or a person
+
+
+def ask_question(
+    session: Session, card: Card, question: str, *, why: str, agent: str, run_id: int | None
+) -> Comment:
+    data = {"status": "open", "why": why.strip(), "agent": agent}
+    return add_comment(
+        session, card, question.strip(), author=CommentAuthor.SYSTEM, kind="question",
+        run_id=run_id, data=data,
+    )  # fmt: skip
+
+
+def open_questions(session: Session) -> list[Comment]:
+    """Every question still waiting for an answer, oldest first."""
+    rows = session.scalars(select(Comment).where(Comment.kind == "question").order_by(Comment.id))
+    return [c for c in rows if (c.data or {}).get("status") == "open"]
+
+
+def answer_question(session: Session, question_id: int, answer: str, *, by: str) -> Comment:
+    question = session.get(Comment, question_id)
+    if question is None or question.kind != "question":
+        raise NotFound(f"no question {question_id}")
+    if (question.data or {}).get("status") != "open":
+        raise ValueError(f"question {question_id} is already answered")
+    if not answer.strip():
+        raise ValueError("the answer is empty")
+    question.data = {**(question.data or {}), "status": "answered", "answered_by": by}
+    return add_comment(
+        session, question.card, answer.strip(), author=CommentAuthor.HUMAN, kind="answer",
+        run_id=question.run_id, data={"question": question_id, "by": by},
+    )  # fmt: skip
+
+
+def answer_to(session: Session, question_id: int) -> Comment | None:
+    rows = session.scalars(
+        select(Comment).where(Comment.kind == "answer").order_by(Comment.id.desc())
+    )
+    return next((c for c in rows if (c.data or {}).get("question") == question_id), None)

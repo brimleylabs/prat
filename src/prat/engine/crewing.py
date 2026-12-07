@@ -150,6 +150,7 @@ def prepare(
     job_status: Callable[[int | None], Awaitable[str]] | None = None,
     look_at_pages: Callable[[], Awaitable[str]] | None = None,
     checkpoint: Callable[[str], Awaitable[str]] | None = None,
+    ask: Callable[[str, str], Awaitable[str]] | None = None,
     continuity: str = "off",
     continuity_with: Sequence[str] = (),
 ) -> CrewSession:
@@ -189,6 +190,7 @@ def prepare(
         job_status=job_status,
         look_at_pages=look_at_pages,
         checkpoint=checkpoint,
+        ask=ask,
     )
     phases = crew.skills_by_phase(home, project, skills)
     names = {name: identity.of(home, name).name for name in helpers}

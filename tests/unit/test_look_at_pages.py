@@ -104,3 +104,19 @@ def test_builders_are_pointed_at_the_card_and_told_to_copy_its_data() -> None:
 
     assert ".prat-card.md" in CARD_FILE_RULE and "copied exactly" in CARD_FILE_RULE
     assert ".prat-card.md" in crew.HELPER_PROMPTS["builder"][1]
+
+
+def test_ask_supervisor_passes_the_question_on_and_returns_the_answer(tmp_path: Path) -> None:
+    asked: list[tuple[str, str]] = []
+
+    async def ask(question: str, why: str) -> str:
+        asked.append((question, why))
+        return "Answer from your supervisor:\n\n42 rows"
+
+    ctx = _ctx(tmp_path)
+    tool = next(t for t in agent_tools.build(ctx) if t.name == "ask_supervisor")
+    assert "Nobody supervises" in _call(tool, {"question": "How many?", "why": "to page"})
+    ctx.ask = ask
+    assert "Give the question" in _call(tool, {"question": "How many?"})
+    assert _call(tool, {"question": "How many?", "why": "to page"}).endswith("42 rows")
+    assert asked == [("How many?", "to page")]

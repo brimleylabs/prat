@@ -288,6 +288,8 @@ class Settings(BaseSettings):
     retry_efforts: dict[str, str] = Field(
         default_factory=lambda: {"builder": "high", "setup": "low"}
     )
+    # How long an agent's ask_supervisor question waits for an answer before it carries on.
+    question_wait_seconds: float = Field(default=600.0, ge=0)
     # How many times PRAT itself sends a card back and runs it again (its final checks failed,
     # or its reviewer asked for changes) before the card waits for a person. 0 (the default):
     # never; an unattended runner (PRAT Cloud) sets 2.

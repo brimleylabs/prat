@@ -61,6 +61,9 @@ class ToolContext:
     look_at_pages: Callable[[], Awaitable[str]] | None = None
     # Save the worktree to the card's branch (a checkpoint), returning a short note.
     checkpoint: Callable[[str], Awaitable[str]] | None = None
+    # Ask whoever supervises the card (the PRAT Cloud supervisor, else a person) and wait for the
+    # answer: question, why -> the answer, or a note that none came in time.
+    ask: Callable[[str, str], Awaitable[str]] | None = None
     reflection: Reflection = field(default_factory=Reflection)
     risks: list[str] = field(default_factory=list)
 
@@ -229,6 +232,16 @@ def build(ctx: ToolContext) -> tuple[PratTool, ...]:
             "with the card as well as you can meanwhile."
         )
 
+    async def ask_supervisor(args: Mapping[str, Any]) -> str:
+        question = str(args.get("question") or "").strip()
+        why = str(args.get("why") or "").strip()
+        if not question or not why:
+            return "Give the question and why you need the answer, a sentence or two each."
+        if ctx.ask is None:
+            return "Nobody supervises this run to answer; carry on with what you can find yourself."
+        ctx.record("question", {"question": question[:500], "why": why[:300]})
+        return await ctx.ask(question, why)
+
     async def query_database(args: Mapping[str, Any]) -> str:
         sql = str(args.get("sql") or "").strip().rstrip(";")
         if not ctx.databases:
@@ -330,6 +343,18 @@ def build(ctx: ToolContext) -> tuple[PratTool, ...]:
             "for. They answer every request.",
             {"what": str, "why": str},
             ask_for,
+        ),
+        PratTool(
+            "ask_supervisor",
+            "Ask your supervisor something you cannot find out from here and wait for the answer "
+            "(usually minutes): what production data really looks like (shapes, counts, value "
+            "ranges, real edge cases, how a table is used), how another project or system works, "
+            "a fact you would otherwise guess. The supervisor can read production and other "
+            "projects; you cannot. You get facts, schemas and made-up examples, never real "
+            "people's personal data or secrets. One clear question at a time; question: what you "
+            "need to know, why: what you will do with it. Keep working on other parts if you can.",
+            {"question": str, "why": str},
+            ask_supervisor,
         ),
         PratTool(
             "query_database",
