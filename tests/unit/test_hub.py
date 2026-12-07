@@ -743,3 +743,9 @@ async def test_a_card_cancelled_on_the_hub_is_handed_to_the_server_to_stop(
     assert report.cancelled == [local_card(db)] and not report.problems
     again = await run_sync(linked, db, hub)
     assert again.cancelled == []  # never reported again
+
+
+def test_a_rework_run_after_review_walks_the_hub_card_back_to_building() -> None:
+    assert sync._path("in_review", "building") == ["sent_back", "building"]
+    assert sync._path(None, "building") == ["building"]
+    assert sync._path("sent_back", "building") == ["building"]

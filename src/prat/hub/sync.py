@@ -47,6 +47,8 @@ HUB_STATUS = {
 }
 # A status the hub should have seen just before it, when a card moved faster than a sync.
 PRECEDING = {"in_review": "building", "merged": "in_review"}
+# Hub statuses after a build is handed in; building again from one passes through sent_back.
+REVIEWED = ("in_review", "ready_for_preview", "previewing")
 CLAIMING = (CardStatus.RUNNING, CardStatus.REVIEW, CardStatus.REWORK)
 MIN_LEASE = 120
 
@@ -319,6 +321,9 @@ def _path(reported: str | None, wanted: str) -> list[str]:
     """The hub statuses to post, in order, to move a card from ``reported`` to ``wanted``: a
     card that moved faster than a sync (or came back from sent_back) passes through each status
     the hub expects before it, e.g. sent_back -> building -> in_review -> merged."""
+    if wanted == "building" and reported in REVIEWED:
+        # Built again after review (a rework run): the hub card goes back through sent_back.
+        return ["sent_back", "building"]
     path = [wanted]
     current = wanted
     while (before := PRECEDING.get(current)) is not None and before != reported:
