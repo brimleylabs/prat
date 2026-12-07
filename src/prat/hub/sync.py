@@ -330,6 +330,7 @@ def _push_card(
         ) and not hub.claimed:
             if not client.claim(hub.hub_card_id, lease):
                 hub.state = HELD
+                _held_tried[hub.id] = time.monotonic()
                 report.held += 1
                 return
             hub.claimed = True
