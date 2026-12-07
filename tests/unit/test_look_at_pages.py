@@ -47,3 +47,25 @@ def test_pictures_land_in_the_worktree_and_stay_out_of_git(tmp_path: Path) -> No
     status = subprocess.run(["git", "-C", str(work), "status", "--porcelain"],
                             capture_output=True, text=True, check=True).stdout  # fmt: skip
     assert status == ""
+
+
+def test_reporting_a_finished_milestone_saves_a_checkpoint(tmp_path: Path) -> None:
+    saved: list[str] = []
+
+    async def checkpoint(phase: str) -> str:
+        saved.append(phase)
+        return "PRAT saved your work so far (abc1234)."
+
+    ctx = _ctx(tmp_path)
+    ctx.checkpoint = checkpoint
+    tool = next(t for t in agent_tools.build(ctx) if t.name == "report_progress")
+    answer = asyncio.run(tool.handler({"phase": "Core experience", "done": 2, "total": 5}))
+    assert saved == ["Core experience"] and "saved your work" in answer
+    asyncio.run(tool.handler({"phase": "starting", "done": 0, "total": 5}))
+    assert saved == ["Core experience"]  # nothing finished yet: no checkpoint
+
+
+def test_the_details_checklist_reaches_the_reviewer() -> None:
+    from prat.engine import screencheck
+
+    assert screencheck.DETAILS in screencheck.TASTE and "62%" in screencheck.DETAILS

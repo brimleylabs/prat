@@ -59,6 +59,8 @@ class ToolContext:
     job_status: Callable[[int | None], Awaitable[str]] | None = None
     # Screenshots of the project's pages on this worktree, as files the agent can open.
     look_at_pages: Callable[[], Awaitable[str]] | None = None
+    # Save the worktree to the card's branch (a checkpoint), returning a short note.
+    checkpoint: Callable[[str], Awaitable[str]] | None = None
     reflection: Reflection = field(default_factory=Reflection)
     risks: list[str] = field(default_factory=list)
 
@@ -140,6 +142,9 @@ def build(ctx: ToolContext) -> tuple[PratTool, ...]:
         }
         ctx.record("progress", value)
         ctx.live("progress", value)
+        if ctx.checkpoint is not None and value["done"]:
+            saved = await ctx.checkpoint(str(value["phase"]) or "progress")
+            return f"Progress noted. {saved}"
         return "Progress noted."
 
     async def note_risk(args: Mapping[str, Any]) -> str:

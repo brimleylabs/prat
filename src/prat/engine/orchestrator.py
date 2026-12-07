@@ -1843,6 +1843,20 @@ class Engine:
             async def look_at_pages() -> str:
                 return await self._look_for_agent(ctx)
 
+            async def checkpoint(phase: str) -> str:
+                try:
+                    async with self._project_lock(ctx.project_id):
+                        commit = await asyncio.to_thread(
+                            self.worktrees.safety_commit,
+                            ctx.worktree_path,
+                            f"PRAT: checkpoint after {phase} (card {ctx.card_id})",
+                        )
+                except Exception as exc:
+                    log.warning("checkpoint failed for run %s: %s", ctx.run_id, exc)
+                    return "PRAT could not save a checkpoint this time; it keeps going."
+                ctx.journal.append("checkpoint", {"phase": phase, "commit": commit})
+                return f"PRAT saved your work so far ({str(commit or 'no changes')[:9]})."
+
             return crewing.prepare(
                 home=self.settings.home,
                 project=ctx.project_slug,
@@ -1859,6 +1873,7 @@ class Engine:
                 start_job=start_job,
                 job_status=job_status,
                 look_at_pages=look_at_pages,
+                checkpoint=checkpoint,
                 continuity=self.settings.continuity,
                 continuity_with=self.settings.continuity_with,
             )
@@ -2392,6 +2407,7 @@ class Engine:
                 lines += [f"- {page}: {f}" for f in faults[:10]]
         else:
             lines.append("No layout faults were found; still open the pictures and judge them.")
+        lines += ["", screencheck.DETAILS]
         return "\n".join(lines)
 
     async def _screen_check(

@@ -810,7 +810,7 @@ parallel, you integrate. Work in three phases:
    its method, form fields and the context it passes to its template; template names and the
    blocks and shared components they use (from the design system); and which module owns which
    files. Add the migrations, typed stubs for every module function, and contract tests that
-   call them (failing until built). Commit. Call report_progress.
+   call them (failing until built). Call report_progress (PRAT saves your work).
 2. Parts in parallel. Brief one `builder` helper per independent module (one message, several
    calls): its slice of docs/CONTRACTS.md, the files it owns, the acceptance criteria it covers
    and the design direction. Builders implement against the contract and never change it; one
@@ -823,7 +823,8 @@ parallel, you integrate. Work in three phases:
 
 Write several files per step. Call report_progress after each milestone (phase: the milestone's
 title, done: milestones finished, total: {total}) and keep your task list current (TodoWrite)
-so the person watching sees what is happening minute to minute. Commit after each set of parts.
+so the person watching sees what is happening minute to minute. Each report_progress saves
+your work to the card's branch, so report after every milestone and every set of parts.
 Finish only when every milestone is done, its acceptance criteria are met and the pages look
 finished. Deploying is not your job.
 

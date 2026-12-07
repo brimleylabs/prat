@@ -160,6 +160,8 @@ def builder_system_prompt(
         "change git remotes or configuration: PRAT merges approved work locally.",
         _test_instruction(spec),
         "- Do not read or write secret files (.env, keys, credentials).",
+        "- PRAT commits everything in the worktree: never leave logs, local databases, "
+        "screenshots, caches or dev credentials in it. Add them to .gitignore instead.",
         "- Keep the change to what the card asks for.",
         WRITE_FILES_RULE,
         SERVER_CHECK_RULE,

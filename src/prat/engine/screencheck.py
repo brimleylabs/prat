@@ -287,7 +287,20 @@ def design_direction(worktree: Path) -> str:
     return (rest[: end.start()] if end else rest).strip()[:3000]
 
 
-TASTE = """### Does it look finished, and like the design direction?
+DETAILS = """Details people notice (each has slipped through before):
+- the same fact shown twice side by side (for example "62%" next to "62% read");
+- button or label text wrapping onto several lines, or cut off; numbers and units split;
+- fixed or sticky bars covering content, or content hidden behind them at the bottom;
+- empty, placeholder or broken images; missing icons; layout jumping as fonts load;
+- dark mode: every page readable, no light-only colours (check it in code when the pictures
+  show light mode only, and say that you did);
+- forms: errors next to the field, values kept after an error, focus visible, tap targets
+  at least 44 px on the phone;
+- text that only makes sense to a developer (ids, raw dates, "None", debug wording)."""
+
+
+TASTE = (
+    """### Does it look finished, and like the design direction?
 Open every picture and judge it as a visitor would, at each width. Send the card back with specific
 fixes (which element, what to change, which token or face to use) when a page:
 - looks unstyled, like a default framework page or a wireframe, or like a generic template;
@@ -296,7 +309,11 @@ fixes (which element, what to change, which token or face to use) when a page:
   calls for imagery, illustration or a visual of the thing itself;
 - is cramped or inconsistent: uneven spacing, mismatched sizes, misaligned edges, orphaned items;
 - would not make someone want to use it.
-Approve only what you would be glad to ship to a paying customer."""
+Approve only what you would be glad to ship to a paying customer.
+
+"""
+    + DETAILS
+)
 
 
 def review_note(
