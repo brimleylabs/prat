@@ -799,19 +799,33 @@ def create_repository(
 
 SINGLE_GOAL = """\
 
-Then, in this same session, build the whole first version: every milestone below, in order. You
-are the lead for this project start to finish, with every skill you need; nobody else picks up
-after you. Work fast: write several files per step, and once the foundation is committed, brief
-`builder` helpers in parallel (one message, several calls) for independent slices of the later
-milestones (each slice its own files: a module, its routes, templates and tests), while you
-work on shared pieces (navigation, styles, migrations). Integrate their work, run the gates and
-look at the pages before moving on. After each milestone, check it before moving on: run the
-gates, call look_at_pages and open the screenshots of every page it touched (390 and 1280 wide)
-against the design direction, and fix what does not look finished. Call report_progress
-after each milestone (phase: the milestone's title, done: milestones finished, total: {total}),
-and keep your task list current (TodoWrite) so the person watching sees what you are doing
-minute to minute. Commit as you go. Finish only when every milestone is done,
-its acceptance criteria are met and the pages look finished. Deploying is not your job.
+Then, in this same session, build the whole first version: every milestone below. You are the
+lead for this project start to finish, with every skill you need; nobody else picks up after
+you. You coordinate a team: you define how the parts fit, `builder` helpers build the parts in
+parallel, you integrate. Work in three phases:
+
+1. Foundation and contracts (you alone). Build the foundation milestone, then write
+   docs/CONTRACTS.md: the data model and migrations; each module of the later milestones with
+   its files and the functions it exposes (names, arguments, return shapes); every route with
+   its method, form fields and the context it passes to its template; template names and the
+   blocks and shared components they use (from the design system); and which module owns which
+   files. Add the migrations, typed stubs for every module function, and contract tests that
+   call them (failing until built). Commit. Call report_progress.
+2. Parts in parallel. Brief one `builder` helper per independent module (one message, several
+   calls): its slice of docs/CONTRACTS.md, the files it owns, the acceptance criteria it covers
+   and the design direction. Builders implement against the contract and never change it; one
+   that needs a change says so and you decide. While they work, build the shared pieces
+   (navigation, layout, styles) yourself. Then the next set of parts, until every milestone is
+   built.
+3. Integrate and check after each set: wire the parts together, run the contract tests and the
+   gates, call look_at_pages and open the screenshots of every page touched (390 and 1280
+   wide) against the design direction, and fix what does not look finished.
+
+Write several files per step. Call report_progress after each milestone (phase: the milestone's
+title, done: milestones finished, total: {total}) and keep your task list current (TodoWrite)
+so the person watching sees what is happening minute to minute. Commit after each set of parts.
+Finish only when every milestone is done, its acceptance criteria are met and the pages look
+finished. Deploying is not your job.
 
 The milestones:
 

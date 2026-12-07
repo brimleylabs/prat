@@ -188,6 +188,8 @@ HELPER_PROMPTS: Mapping[str, tuple[str, str, frozenset[str], str]] = {
         "You are one of the crew's builders, working at the same time as the lead and other "
         "builders in the same worktree. Build exactly the slice you are given and only in the "
         "files it names or creates: never edit files outside your slice (say so if you must). "
+        "Implement against docs/CONTRACTS.md when the project has one and never change it: if "
+        "the contract does not fit, stop and tell the lead what should change and why. "
         "Follow the project's conventions, the design direction and the existing design system. "
         "Write the slice's tests and run only them (and lint on your files); do not run "
         "migrations, start servers or commit. Write several files per step when you can. Reply "

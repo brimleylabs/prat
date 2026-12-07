@@ -367,3 +367,13 @@ def test_by_default_one_agent_builds_the_whole_first_version(
             assert m["title"] in card.goal
         assert "report_progress" in card.goal and "[screens]" in card.goal
         assert "Warm paper and ink" in card.goal
+
+
+def test_the_single_build_runs_contracts_first_then_parts_in_parallel() -> None:
+    goal = newproject.SINGLE_GOAL
+    assert "docs/CONTRACTS.md" in goal and "`builder` helper" in goal
+    assert (
+        goal.index("Foundation and contracts")
+        < goal.index("Parts in parallel")
+        < goal.index("Integrate and check")
+    )
