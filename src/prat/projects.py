@@ -93,6 +93,31 @@ def command_argv(command: Command) -> list[str]:
     return [arg.replace(PYTHON_PLACEHOLDER, sys.executable) for arg in argv]
 
 
+# Shell syntax a command cannot use: PRAT runs commands without a shell. "&&" is the exception: a
+# gate written as "a && b" runs a, then b if a passed (command_steps).
+SHELL_ONLY = frozenset({"|", "||", ";", "&", ">", ">>", "<", "2>", "2>&1", "&>"})
+
+
+def command_steps(command: Command) -> list[list[str]]:
+    """The command as the argument lists it runs in order: ``a && b`` is two steps, each run
+    only when the one before passed. No shell is involved."""
+    steps: list[list[str]] = [[]]
+    for arg in command_argv(command):
+        if arg == "&&":
+            steps.append([])
+        else:
+            steps[-1].append(arg)
+    return steps
+
+
+def shell_syntax(command: Command) -> str | None:
+    """The first piece of shell syntax in a command that PRAT cannot run, or None."""
+    for arg in command_argv(command):
+        if arg in SHELL_ONLY or arg.startswith("$(") or "`" in arg:
+            return arg
+    return None
+
+
 def command_text(command: Command) -> str:
     """The command as one line that splits back into :func:`command_argv`'s result.
 
@@ -119,9 +144,14 @@ class Commands(BaseModel):
     def _non_empty(cls, value: Command | None) -> Command | None:
         if value is None:
             return None
-        argv = command_argv(value)
-        if not argv or not argv[0].strip():
-            raise ValueError("command must not be empty")
+        if any(not step or not step[0].strip() for step in command_steps(value)):
+            raise ValueError("command must not be empty (nor have an empty side of &&)")
+        bad = shell_syntax(value)
+        if bad is not None:
+            raise ValueError(
+                f"PRAT runs commands without a shell, so {bad!r} cannot be used. Join steps "
+                "with && (each runs if the one before passed), or put them in a script and run it"
+            )
         return value
 
     def get(self, name: str) -> Command | None:

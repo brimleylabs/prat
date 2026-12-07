@@ -196,7 +196,14 @@ def _resume(db: Database, client: HubClient, hub_card_id: str, report: SyncRepor
         card = store.get_card(session, hub.card_id)
         if card.status in RESUMABLE:
             if card.status in (CardStatus.FAILED, CardStatus.BLOCKED):
-                store.set_card_status(session, card, CardStatus.READY, "resumed from the hub")
+                # Notes people (or the supervisor) added since the last run go to the next one:
+                # only a rework run is given them (store.rework_feedback).
+                again = (
+                    CardStatus.REWORK
+                    if store.human_comments_since_last_run(session, card)
+                    else CardStatus.READY
+                )
+                store.set_card_status(session, card, again, "resumed from the hub")
                 session.commit()
             report.ready.append(card.id)
             report.resumed.append(card.id)
@@ -236,6 +243,16 @@ def _packet(session: Any, hub: HubCard) -> dict[str, Any] | None:
         "lesson": lesson,
         "diff_summary": card.summary or run.summary or "",
     }
+
+
+def _stopped(card: Any, reason: str) -> dict[str, Any]:
+    """Live progress for a card whose run stopped: why, and how to start it again."""
+    out = _progress(card) or {}
+    out["step"] = "stopped"
+    out["note"] = " ".join(
+        f"Stopped: {reason or 'the run failed'}. Resume the card to build it again.".split()
+    )[:500]
+    return out
 
 
 def _progress(card: Any) -> dict[str, Any] | None:
@@ -310,6 +327,11 @@ def _push_card(
             return
         if status == CardStatus.RUNNING:
             client.heartbeat(hub.hub_card_id, lease, _progress(card))
+            report.heartbeats += 1
+        elif status in (CardStatus.FAILED, CardStatus.BLOCKED) and hub.reported == "building":
+            # The hub has no "failed": say so in the card's live progress, so nobody reads a
+            # stopped card as still building. Sent while it stays stopped (a few bytes a sync).
+            client.heartbeat(hub.hub_card_id, lease, _stopped(card, reason))
             report.heartbeats += 1
         wanted = HUB_STATUS.get(status)
         if wanted and wanted != hub.reported:

@@ -31,7 +31,7 @@ from prat.projects import (
     PROJECT_DIR,
     SECRET_PATH_EXCEPTIONS,
     ProjectSpec,
-    command_argv,
+    command_steps,
     command_text,
 )
 from prat.sandbox import Sandbox, SandboxError
@@ -192,15 +192,24 @@ def run_gates(
             break
         log_path = log_dir / f"gate-{name}.log"
         started = time.monotonic()
-        code, timed_out, cancelled, error = run_command(
-            command_argv(command),
-            cwd,
-            timeout=limit,
-            log_path=log_path,
-            stop=stop,
-            env=gate_env,
-            sandbox=sandbox,
-        )
+        steps = command_steps(command)
+        for index, argv in enumerate(steps):
+            # "a && b": each step runs only when the one before passed; the log shows them all.
+            step_log = log_path if len(steps) == 1 else log_dir / f"gate-{name}-{index + 1}.log"
+            code, timed_out, cancelled, error = run_command(
+                argv,
+                cwd,
+                timeout=max(1.0, limit - (time.monotonic() - started)),
+                log_path=step_log,
+                stop=stop,
+                env=gate_env,
+                sandbox=sandbox,
+            )
+            if len(steps) > 1:
+                with log_path.open("ab" if index else "wb") as joined:
+                    joined.write(f"$ {' '.join(argv)}\n".encode() + step_log.read_bytes())
+            if code != 0 or timed_out or cancelled:
+                break
         duration = time.monotonic() - started
         output = error or _tail(log_path)
         result = GateResult(

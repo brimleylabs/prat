@@ -772,3 +772,46 @@ async def test_a_failed_card_resumed_on_the_hub_is_queued_again_and_acknowledged
     report = await run_sync(linked, db, hub)  # already running: nothing queued, still answered
     assert report.ready == []
     assert hub.posts("/resumed")[-1] == {"note": "not queued: the card is running here"}
+
+
+async def test_a_resumed_card_with_new_notes_is_reworked_so_the_run_reads_them(
+    linked: Settings, db: Database, hub: FakeHub
+) -> None:
+    from prat.domain import CommentAuthor
+
+    hub.cards = [hub_card()]
+    await run_sync(linked, db, hub)
+    card_id = local_card(db)
+    move(db, card_id, CardStatus.READY, CardStatus.RUNNING)
+    add_run(db, card_id)
+    move(db, card_id, CardStatus.FAILED)
+    with db.session() as session:
+        card = store.get_card(session, card_id)
+        store.add_comment(session, card, "Use the brief's catalog", author=CommentAuthor.HUMAN)
+        session.commit()
+    hub.resume = ["hc-7"]
+    report = await run_sync(linked, db, hub)
+    assert report.ready == [card_id]
+    with db.session() as session:
+        card = store.get_card(session, card_id)
+        assert card.status == CardStatus.REWORK
+        assert "Use the brief's catalog" in (store.rework_feedback(session, card) or "")
+
+
+async def test_a_stopped_card_says_so_on_the_hub_instead_of_looking_like_it_still_builds(
+    linked: Settings, db: Database, hub: FakeHub
+) -> None:
+    hub.cards = [hub_card()]
+    await run_sync(linked, db, hub)
+    card_id = local_card(db)
+    move(db, card_id, CardStatus.READY, CardStatus.RUNNING)
+    await run_sync(linked, db, hub)  # building reported on the hub
+    with db.session() as session:
+        store.set_card_status(session, store.get_card(session, card_id), CardStatus.FAILED,
+                              "verification failed: gate 'lint' failed (exit 2)")  # fmt: skip
+    beats = len(hub.posts("/heartbeat"))
+    await run_sync(linked, db, hub)
+    progress = hub.posts("/heartbeat")[beats]["progress"]
+    assert progress["step"] == "stopped"
+    assert progress["note"].startswith("Stopped: verification failed: gate 'lint' failed")
+    assert "Resume the card" in progress["note"]

@@ -110,6 +110,7 @@ from prat.projects import (
     PROJECT_FILE_REL,
     ProjectSpec,
     command_argv,
+    command_steps,
     command_text,
     load_spec,
     parse_spec,
@@ -3215,7 +3216,9 @@ class Engine:
             secret_paths=ctx.project_spec.secret_paths,
             denied_roots=roots,
             project_commands=[
-                command_argv(c) for c in ctx.project_spec.commands.defined().values()
+                step
+                for c in ctx.project_spec.commands.defined().values()
+                for step in command_steps(c)
             ],
             mcp_tools=self.mcp_tools if autonomy is None else (),
             denied_commands=load_overlay(overlay_path(self.settings.home)).policy_denied_commands(),

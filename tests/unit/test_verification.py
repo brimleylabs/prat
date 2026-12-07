@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import shlex
 import sys
 import threading
 import time
@@ -172,3 +173,48 @@ def test_no_size_cap_by_default() -> None:
     stats = DiffStats(base="a", head="b", files=files, commits=[])
     assert not [f for f in check_diff(stats, "", ProjectSpec(name="app"), case_insensitive=False)
                 if f.kind == "oversize_diff"]  # fmt: skip
+
+
+def make_spec(tmp_path: Path, commands: dict[str, str], gates: list[str]) -> ProjectSpec:
+    return ProjectSpec.model_validate(
+        {
+            "name": "acme-api",
+            "commands": commands,
+            "verify": {"gates": gates, "timeout_seconds": 30},
+        }
+    )
+
+
+def test_a_gate_joined_with_and_runs_each_step_in_order_without_a_shell(tmp_path: Path) -> None:
+    """Agents write "ruff check . && ruff format --check ."; it used to reach ruff as one argv and
+    fail at once (a Renew build failed verification on it)."""
+    first = f"{shlex.quote(PY)} -c \"print('first step')\""
+    second = f"{shlex.quote(PY)} -c \"print('second step')\""
+    spec = make_spec(tmp_path, {"lint": f"{first} && {second}"}, ["lint"])
+    [result] = run_gates(spec, tmp_path, tmp_path / "logs")
+    assert result.passed
+    log = (tmp_path / "logs" / "gate-lint.log").read_text()
+    assert "first step" in log and "second step" in log and log.index("first") < log.index("second")
+
+
+def test_a_failing_step_stops_the_steps_after_it(tmp_path: Path) -> None:
+    failing = f"{shlex.quote(PY)} -c \"import sys; print('step one fails'); sys.exit(3)\""
+    after = f"{shlex.quote(PY)} -c \"print('never runs')\""
+    spec = make_spec(tmp_path, {"lint": f"{failing} && {after}"}, ["lint"])
+    [result] = run_gates(spec, tmp_path, tmp_path / "logs")
+    assert not result.passed and result.exit_code == 3
+    assert "never runs" not in (tmp_path / "logs" / "gate-lint.log").read_text()
+
+
+def test_other_shell_syntax_is_refused_with_what_to_do(tmp_path: Path) -> None:
+    import pytest
+    from pydantic import ValidationError
+
+    for command in ("pytest | tee out.txt", "ruff check . ; pytest", "pytest > out.txt", "a || b"):
+        with pytest.raises(ValidationError, match="without a shell"):
+            make_spec(tmp_path, {"test": command}, ["test"])
+    with pytest.raises(ValidationError, match="empty side of &&"):
+        make_spec(tmp_path, {"test": "pytest &&"}, ["test"])
+    assert (
+        make_spec(tmp_path, {"test": "pytest -q -k 'a and b'"}, ["test"]) is not None
+    )  # quoted text is fine

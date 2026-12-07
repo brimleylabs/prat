@@ -17,7 +17,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from prat.git import Git
-from prat.projects import ProjectSpec, command_argv
+from prat.projects import ProjectSpec, command_steps
 
 EDIT_TOOLS = frozenset({"write", "edit", "multiedit", "notebookedit"})
 TEST_WORDS = (
@@ -43,12 +43,13 @@ def test_markers(spec: ProjectSpec) -> list[str]:
         command = spec.commands.get(name)
         if command is None:
             continue
-        argv = [a for a in command_argv(command) if not a.startswith("{")]
-        words = [a for a in argv[1:] if not a.startswith("-")][:2]
-        if words:
-            markers.append(" ".join(words))
-        elif argv:
-            markers.append(Path(argv[0]).name)
+        for step in command_steps(command):
+            argv = [a for a in step if not a.startswith("{")]
+            words = [a for a in argv[1:] if not a.startswith("-")][:2]
+            if words:
+                markers.append(" ".join(words))
+            elif argv:
+                markers.append(Path(argv[0]).name)
     return markers
 
 
