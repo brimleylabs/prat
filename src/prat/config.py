@@ -279,11 +279,14 @@ class Settings(BaseSettings):
     # Role to effort overrides, e.g. {builder = "low"}: how hard a role's model works per step.
     # Builders work at low effort unless told otherwise: on well-specified cards it was the
     # fastest setting measured, with nothing lost in what the work passed.
-    efforts: dict[str, str] = Field(default_factory=lambda: {"builder": "low"})
+    # The setup agent (a project's first version, start to finish) is a builder too.
+    efforts: dict[str, str] = Field(default_factory=lambda: {"builder": "low", "setup": "low"})
     # Role to effort for a card's second and later runs: work that came back from its checks
     # or its reviewer is done again with more thought, so the cost of high effort is paid only
     # where low effort was not enough. Empty: every run at the role's own effort.
-    retry_efforts: dict[str, str] = Field(default_factory=lambda: {"builder": "high"})
+    retry_efforts: dict[str, str] = Field(
+        default_factory=lambda: {"builder": "high", "setup": "high"}
+    )
     # Loop detector: the same tool on the same target this many times within
     # the last ``loop_window`` calls is denied.
     loop_threshold: int = Field(default=5, ge=2, le=100)
