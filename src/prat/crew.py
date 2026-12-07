@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from prat.runtime.base import (
+    ALL_TOOLS,
     READ_TOOLS,
     TOOL_BASH,
     TOOL_MCP,
@@ -179,6 +180,20 @@ HELPER_PROMPTS: Mapping[str, tuple[str, str, frozenset[str], str]] = {
         "pages) and whether the text you were asked about is there. Change nothing.",
         READ_TOOLS | {TOOL_BASH},
         "haiku",
+    ),
+    "builder": (
+        "Writes one well-scoped slice of the work in parallel with you: a feature, a page, a "
+        "module and its tests, in files nobody else is changing. Brief several at once (one "
+        "message, several calls) for independent slices; you integrate and check after.",
+        "You are one of the crew's builders, working at the same time as the lead and other "
+        "builders in the same worktree. Build exactly the slice you are given and only in the "
+        "files it names or creates: never edit files outside your slice (say so if you must). "
+        "Follow the project's conventions, the design direction and the existing design system. "
+        "Write the slice's tests and run only them (and lint on your files); do not run "
+        "migrations, start servers or commit. Write several files per step when you can. Reply "
+        "with the files you changed, what works, and anything left for the lead.",
+        ALL_TOOLS,
+        "inherit",
     ),
     "reviewer": (
         "Reviews the lead's own change against the card's acceptance criteria before the "

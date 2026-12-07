@@ -62,3 +62,11 @@ def test_every_shipped_skill_is_well_formed() -> None:
             "any",
         ), name
         assert "—" not in text, f"{name} has an em dash"
+
+
+def test_the_builder_helper_writes_code_in_parallel_with_the_lead() -> None:
+    from prat.runtime.base import TOOL_EDIT, TOOL_WRITE
+
+    builder = crew.helpers(["builder"])["builder"]
+    assert {TOOL_WRITE, TOOL_EDIT, TOOL_BASH} <= builder.tools
+    assert "only in the files" in builder.prompt and builder.model == "inherit"

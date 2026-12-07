@@ -800,10 +800,14 @@ def create_repository(
 SINGLE_GOAL = """\
 
 Then, in this same session, build the whole first version: every milestone below, in order. You
-are the one agent for this project start to finish, with every skill you need; nobody else
-picks up after you. After each milestone, check it before moving on: run the gates, start the
-environment and look at every page it touched at 390 and 1280 wide (take screenshots and read
-them) against the design direction, and fix what does not look finished. Call report_progress
+are the lead for this project start to finish, with every skill you need; nobody else picks up
+after you. Work fast: write several files per step, and once the foundation is committed, brief
+`builder` helpers in parallel (one message, several calls) for independent slices of the later
+milestones (each slice its own files: a module, its routes, templates and tests), while you
+work on shared pieces (navigation, styles, migrations). Integrate their work, run the gates and
+look at the pages before moving on. After each milestone, check it before moving on: run the
+gates, call look_at_pages and open the screenshots of every page it touched (390 and 1280 wide)
+against the design direction, and fix what does not look finished. Call report_progress
 after each milestone (phase: the milestone's title, done: milestones finished, total: {total}),
 and keep your task list current (TodoWrite) so the person watching sees what you are doing
 minute to minute. Commit as you go. Finish only when every milestone is done,
