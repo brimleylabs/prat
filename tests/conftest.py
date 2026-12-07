@@ -176,6 +176,11 @@ def settings(tmp_path: Path) -> Iterator[Settings]:
         name = f"prat_t_{uuid.uuid4().hex[:12]}"
         dolt_admin(f"CREATE DATABASE `{name}`")
         overrides["database_url"] = f"{TEST_DOLT_URL.rstrip('/')}/{name}"
+        # Also in config.toml: a test that runs the CLI with --home must reach the same database.
+        home = tmp_path / "home"
+        home.mkdir(parents=True, exist_ok=True)
+        line = f'database_url = "{overrides["database_url"]}"\n'
+        (home / "config.toml").write_text(line, encoding="utf-8")
     yield load_settings(
         tmp_path / "home",
         stale_run_seconds=0,

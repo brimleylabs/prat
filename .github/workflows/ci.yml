@@ -27,3 +27,49 @@ jobs:
         run: python -m mypy
       - name: Test
         run: python -m pytest -q
+
+  # The tests that need real database servers (Dolt, Doltgres, PostgreSQL) and Docker: skipped in the
+  # matrix above, run here on every push so none of them can rot unseen.
+  servers:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      PRAT_TEST_DOLT_URL: mysql+pymysql://root@127.0.0.1:3320
+      PRAT_TEST_DOLTGRES_URL: postgresql+psycopg://postgres:password@127.0.0.1:5480
+      PRAT_TEST_POSTGRES_URL: postgresql+psycopg://postgres:password@127.0.0.1:5432
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python -m pip install -e ".[dev]"
+      - name: Start Dolt 2.7.2 and Doltgres 1.5.0
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -fsSL https://github.com/dolthub/dolt/releases/download/v2.7.2/dolt-linux-amd64.tar.gz | tar xz
+          curl -fsSL https://github.com/dolthub/doltgresql/releases/download/v1.5.0/doltgresql-linux-amd64.tar.gz | tar xz
+          export PATH="$RUNNER_TEMP/dolt-linux-amd64/bin:$RUNNER_TEMP/doltgresql-linux-amd64/bin:$PATH"
+          echo "$RUNNER_TEMP/dolt-linux-amd64/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP/doltgresql-linux-amd64/bin" >> "$GITHUB_PATH"
+          dolt config --global --add user.name prat-ci
+          dolt config --global --add user.email prat-ci@example.invalid
+          mkdir -p dolt-data doltgres-data
+          nohup dolt sql-server --host 127.0.0.1 --port 3320 --data-dir dolt-data > dolt.log 2>&1 &
+          printf 'listener:\n  host: 127.0.0.1\n  port: 5480\n' > doltgres.yaml
+          DOLTGRES_USER=postgres DOLTGRES_PASSWORD=password \
+            nohup doltgres -config doltgres.yaml -data-dir doltgres-data > doltgres.log 2>&1 &
+          for port in 3320 5480; do
+            for _ in $(seq 60); do (echo > /dev/tcp/127.0.0.1/$port) 2>/dev/null && break; sleep 1; done
+            (echo > /dev/tcp/127.0.0.1/$port) 2>/dev/null || { echo "port $port never opened"; cat ./*.log; exit 1; }
+          done
+      - name: Test on the servers
+        run: python -m pytest -q -rs

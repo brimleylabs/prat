@@ -35,6 +35,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -284,19 +285,24 @@ def _tail(log: Path) -> str:
     return "\n".join(lines[-LOG_TAIL_LINES:])
 
 
-@contextlib.contextmanager
-def _lock(path: Path) -> Iterator[None]:
-    """One build of a tag at a time, across processes. The sandbox runs on macOS and Linux only
-    (prat.sandbox.supported), so a POSIX file lock is always there when a build runs."""
-    import fcntl  # POSIX only: imported here so this module still imports everywhere
+if sys.platform == "win32":  # the sandbox never runs here (prat.sandbox.supported)
 
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
+    def _lock(path: Path) -> contextlib.AbstractContextManager[None]:
+        raise SandboxError("container images are built on macOS and Linux only")
+
+else:
+    import fcntl
+
+    @contextlib.contextmanager
+    def _lock(path: Path) -> Iterator[None]:
+        """One build of a tag at a time, across processes (a POSIX file lock)."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("w") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 def _probe(

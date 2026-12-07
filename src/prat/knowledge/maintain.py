@@ -224,7 +224,7 @@ def gather(session: Any, run: Run, *, settled: bool = False) -> tuple[CardEviden
                     tail = str(gate.get("output_tail") or "").strip().splitlines()[-1:]
                     evidence.gate_failures.append(f"{gate.get('name')}: {' '.join(tail)}")
     if run.feedback:
-        evidence.feedback.append(run.feedback.strip()[:1500])
+        evidence.feedback.append(run.feedback.strip())
     comments = session.scalars(
         select(Comment).where(Comment.card_id == card.id).order_by(Comment.id)
     )
@@ -234,7 +234,7 @@ def gather(session: Any, run: Run, *, settled: bool = False) -> tuple[CardEviden
             evidence.verdict = str(data.get("verdict") or "")
             evidence.fix_list = [str(x) for x in data.get("fix_list") or []]
         elif str(comment.author) == "human":
-            evidence.comments.append(comment.body.strip()[:800])
+            evidence.comments.append(comment.body.strip())
     if run.journal_path:
         for entry in read_journal(Path(run.journal_path)):
             if entry.kind == "policy" and not entry.data.get("allowed", True):

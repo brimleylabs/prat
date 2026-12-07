@@ -160,11 +160,11 @@ def parse_security(text: str) -> SecurityResult:
         if verdict not in (SecurityVerdict.PASS, SecurityVerdict.CONCERN):
             continue
         findings = [
-            SecurityFinding(str(item.get("issue", ""))[:1000], str(item.get("file", ""))[:300])
+            SecurityFinding(str(item.get("issue", "")), str(item.get("file", "")))
             for item in (data.get("findings") or [])[:MAX_FINDINGS]
             if isinstance(item, dict) and str(item.get("issue", "")).strip()
         ]
-        summary = str(data.get("summary") or "")[:2000] or f"Security review: {verdict}."
+        summary = str(data.get("summary") or "") or f"Security review: {verdict}."
         return SecurityResult(SecurityVerdict(verdict), summary, findings)
     snippet = (text or "").strip()[:500]
     return SecurityResult(

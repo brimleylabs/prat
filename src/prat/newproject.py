@@ -388,7 +388,7 @@ def architect_prompt(proposal: Proposal) -> str:
         parts += [
             "",
             "# Your previous proposal",
-            json.dumps(proposal.proposal, indent=1)[:20000],
+            json.dumps(proposal.proposal, indent=1),
             "",
             "# What the person asked to change (most recent last)",
             *[f"- {h['text']}" for h in feedback],
@@ -820,6 +820,11 @@ parallel, you integrate. Work in three phases:
 3. Integrate and check after each set: wire the parts together, run the contract tests and the
    gates, call look_at_pages and open the screenshots of every page touched (390 and 1280
    wide) against the design direction, and fix what does not look finished.
+
+Never cut a brief short: give each builder its whole slice of the contract and every
+acceptance criterion it covers, word for word. A long brief is a summary plus the paths of the
+files that hold the detail (docs/CONTRACTS.md, the milestone's criteria in docs/), which the
+builder reads. If a part is too big to brief well, split it into smaller parts in the contract.
 
 Write several files per step. Call report_progress after each milestone (phase: the milestone's
 title, done: milestones finished, total: {total}) and keep your task list current (TodoWrite)

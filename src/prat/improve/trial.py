@@ -49,7 +49,7 @@ import httpx
 from sqlalchemy import select, text
 from sqlalchemy.engine import make_url
 
-from prat.config import Settings, load_settings
+from prat.config import CONFIG_FILE_NAME, Settings, load_settings
 from prat.db import Card, Database, Run
 from prat.db.models import Base
 from prat.git import Git
@@ -501,6 +501,10 @@ class Trial:
         started = self.clock()
         env = self._candidate("data")
         self.home.mkdir(parents=True, exist_ok=True)
+        # The trial always works on its own SQLite copy. Said explicitly: left to choose, a fresh
+        # home picks a Dolt store when dolt is installed, and the candidate would migrate that
+        # while this step reads prat.db.
+        (self.home / CONFIG_FILE_NAME).write_text('store = "sqlite"\n', encoding="utf-8")
         copy = self.home / "prat.db"
         source = make_url(live.engine.url)
         if source.get_backend_name() == "sqlite" and source.database:

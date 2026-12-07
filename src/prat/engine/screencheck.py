@@ -284,7 +284,7 @@ def design_direction(worktree: Path) -> str:
         return ""
     rest = text[found.end() :]
     end = re.search(r"^##\s", rest, re.M)
-    return (rest[: end.start()] if end else rest).strip()[:3000]
+    return (rest[: end.start()] if end else rest).strip()
 
 
 DETAILS = """Details people notice (each has slipped through before):

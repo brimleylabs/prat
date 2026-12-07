@@ -126,6 +126,14 @@ def _test_instruction(spec: ProjectSpec) -> str:
 # for b.py). A long command is cut off before it reaches the shell (at about 8,000 characters on
 # Windows), so it fails on an unmatched quote after the model has spent a minute writing it, and
 # every file is written again. Measured 2026-11-21: 25 to 65 seconds lost per builder.
+HANDOFF_RULE = (
+    "- Never cut short what you hand on (a helper's brief, a report, a note): a dropped "
+    '"except when..." means the wrong thing gets built. When it is long, write it in full to '
+    "a file in docs/ (docs/notes/ for working notes; they are kept and help the reviewer) and "
+    "hand on a summary with the file's path, so the reader opens what it needs. When work is too "
+    "big to describe well, break it into parts each defined on its own (docs/CONTRACTS.md); "
+    "never leave part of it out."
+)
 WRITE_FILES_RULE = (
     "- Create and change files with the Write and Edit tools, never through a shell command "
     "(no `cat > file <<EOF`, no `python -c` that writes files): a long command is cut off and "
@@ -163,6 +171,7 @@ def builder_system_prompt(
         "- PRAT commits everything in the worktree: never leave logs, local databases, "
         "screenshots, caches or dev credentials in it. Add them to .gitignore instead.",
         "- Keep the change to what the card asks for.",
+        HANDOFF_RULE,
         WRITE_FILES_RULE,
         SERVER_CHECK_RULE,
         "- If PRAT's policy denies a tool call, do not try to get around it: choose "

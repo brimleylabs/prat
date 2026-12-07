@@ -209,7 +209,7 @@ def feedback(held: HeldOut, ran: evidence.Ran) -> str:
             ran.output[-1500:],
             "",
             f"The test ({held.path}):",
-            held.content[:6000],
+            held.content,
         ]
     )
 
@@ -233,7 +233,7 @@ def review_note(held: HeldOut, ran: evidence.Ran | None, after: evidence.Ran | N
         "",
         last.output[-1200:],
         "",
-        held.content[:4000],
+        held.content,
     ]
     return "\n".join(lines)
 
