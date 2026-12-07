@@ -148,6 +148,7 @@ def prepare(
     databases: Mapping[str, str],
     start_job: Callable[[str], Awaitable[str]] | None = None,
     job_status: Callable[[int | None], Awaitable[str]] | None = None,
+    look_at_pages: Callable[[], Awaitable[str]] | None = None,
     continuity: str = "off",
     continuity_with: Sequence[str] = (),
 ) -> CrewSession:
@@ -185,6 +186,7 @@ def prepare(
         databases=dict(databases),
         start_job=start_job,
         job_status=job_status,
+        look_at_pages=look_at_pages,
     )
     phases = crew.skills_by_phase(home, project, skills)
     names = {name: identity.of(home, name).name for name in helpers}

@@ -29,6 +29,7 @@ import contextlib
 import dataclasses
 import functools
 import logging
+import subprocess
 import threading
 import time
 import uuid
@@ -110,6 +111,7 @@ from prat.projects import (
     ProjectSpec,
     command_argv,
     command_text,
+    load_spec,
     parse_spec,
     show_project_file,
 )
@@ -1838,6 +1840,9 @@ class Engine:
             async def job_status(run: int | None) -> str:
                 return await asyncio.to_thread(jobs.describe, self.db, ctx.card_id, run)
 
+            async def look_at_pages() -> str:
+                return await self._look_for_agent(ctx)
+
             return crewing.prepare(
                 home=self.settings.home,
                 project=ctx.project_slug,
@@ -1853,6 +1858,7 @@ class Engine:
                 databases=databases,
                 start_job=start_job,
                 job_status=job_status,
+                look_at_pages=look_at_pages,
                 continuity=self.settings.continuity,
                 continuity_with=self.settings.continuity_with,
             )
@@ -2347,6 +2353,46 @@ class Engine:
             return finish_feedback(failed)
 
         return check
+
+    async def _look_for_agent(self, ctx: _Ctx) -> str:
+        """Screenshots of the card's pages on its worktree as it is now (the project file there,
+        so a card that adds [screens] can use it), copied to .prat-screens/ for the agent."""
+        worktree = Path(ctx.worktree_path)
+        try:
+            spec = await asyncio.to_thread(load_spec, worktree, default_name=ctx.project_slug)
+        except Exception:
+            spec = ctx.project_spec
+        wanted = spec.screens
+        if wanted is None or not wanted.environment or not wanted.pages:
+            return "The project file names no [screens] environment and pages to look at."
+        slug = ctx.project_slug
+        manager = EnvironmentManager(self.settings.home, environment_sandboxes(self.settings))
+        variables = {
+            **load_local(self.settings.home, slug).variables,
+            **_database_env(spec, ctx.card_id, self._environ(slug)),
+        }
+        shots = ctx.run_dir / "agent-looks" / str(int(time.time()))
+        async with self._screen_locks.setdefault(slug, asyncio.Lock()):
+            found = await asyncio.to_thread(
+                functools.partial(
+                    screencheck.look, manager, slug, spec, worktree, ctx.card_id, variables,
+                    shots=shots,
+                )
+            )  # fmt: skip
+        if not found.looked:
+            return f"Could not open the pages: {found.reason or 'the environment did not start'}."
+        out = worktree / ".prat-screens"
+        pictures = await asyncio.to_thread(_copy_pictures, shots, out, worktree)
+        ctx.journal.append("screens.agent_look", {"pictures": len(pictures), "faults": found.count})
+        lines = [f"{len(pictures)} screenshots in .prat-screens/ (not committed):"]
+        lines += [f"- .prat-screens/{name}" for name in pictures]
+        if found.count:
+            lines.append("Layout faults found:")
+            for page, faults in sorted(found.faults.items()):
+                lines += [f"- {page}: {f}" for f in faults[:10]]
+        else:
+            lines.append("No layout faults were found; still open the pictures and judge them.")
+        return "\n".join(lines)
 
     async def _screen_check(
         self, ctx: _Ctx, active: _Active, worktree: Path, commit: str, changed: list[str]
@@ -3684,6 +3730,24 @@ class Engine:
                     gates = [*gates, sandbox_gate(f"a container changed what git reads: {problem}")]
             # Gates must not leave changes behind that a later commit would pick up.
             await asyncio.to_thread(_reset_worktree, worktree)
+            # The pages are always looked at before review, even when the builder never asked
+            # for a finish check (where they are normally opened): pictures and a note for the
+            # reviewer. Here it only informs; nothing is handed back.
+            noted = ctx.run_dir / screencheck.KNOWN_DIR / screencheck.NOTE
+            if all(g.passed for g in gates) and not noted.exists():
+                try:
+                    looked_spec = await asyncio.to_thread(
+                        load_spec, worktree, default_name=ctx.project_slug
+                    )
+                    await self._screen_check(
+                        dataclasses.replace(ctx, spec=looked_spec),
+                        active,
+                        worktree,
+                        stats.head,
+                        [f.path for f in stats.files],
+                    )
+                except Exception:
+                    log.exception("screen check in verify failed for run %s", ctx.run_id)
         for gate in gates:
             ctx.journal.append("verify.gate", gate.to_dict())
             if gate.cancelled:
@@ -4057,6 +4121,32 @@ class Engine:
 
 
 # Helpers ----------------------------------------------------------------------
+
+
+def _copy_pictures(shots: Path, out: Path, worktree: Path) -> list[str]:
+    """Copy a look's PNGs into the worktree's .prat-screens/ (replacing the last look's) and keep
+    that folder out of git."""
+    import shutil
+
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    names = []
+    for png in sorted(shots.rglob("*.png")) if shots.is_dir() else []:
+        shutil.copy2(png, out / png.name)
+        names.append(png.name)
+    exclude = subprocess.run(
+        ["git", "-C", str(worktree), "rev-parse", "--git-path", "info/exclude"],
+        capture_output=True, text=True, check=False,
+    ).stdout.strip()  # fmt: skip
+    if exclude:
+        path = Path(exclude) if Path(exclude).is_absolute() else worktree / exclude
+        path.parent.mkdir(parents=True, exist_ok=True)
+        current = path.read_text() if path.exists() else ""
+        if ".prat-screens/" not in current.split():
+            path.write_text(current + ("" if current.endswith("\n") or not current else "\n")
+                            + ".prat-screens/\n")  # fmt: skip
+    return names
 
 
 def _now() -> datetime:

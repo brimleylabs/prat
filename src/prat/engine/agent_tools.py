@@ -57,6 +57,8 @@ class ToolContext:
     databases: Mapping[str, str] = field(default_factory=dict)
     start_job: Callable[[str], Awaitable[str]] | None = None
     job_status: Callable[[int | None], Awaitable[str]] | None = None
+    # Screenshots of the project's pages on this worktree, as files the agent can open.
+    look_at_pages: Callable[[], Awaitable[str]] | None = None
     reflection: Reflection = field(default_factory=Reflection)
     risks: list[str] = field(default_factory=list)
 
@@ -247,6 +249,12 @@ def build(ctx: ToolContext) -> tuple[PratTool, ...]:
         raw = args.get("run_id")
         return await ctx.job_status(int(raw) if raw not in (None, "") else None)
 
+    async def look_at_pages(args: Mapping[str, Any]) -> str:
+        if ctx.look_at_pages is None:
+            return "This project has no [screens] pages to look at."
+        ctx.record("screens.look", {})
+        return await ctx.look_at_pages()
+
     feeling_args = {"feeling": str, "valence": float, "intensity": float}
     return (
         PratTool(
@@ -331,6 +339,16 @@ def build(ctx: ToolContext) -> tuple[PratTool, ...]:
             "project file). It runs in the background; check it with job_status.",
             {"name": str},
             start_job,
+        ),
+        PratTool(
+            "look_at_pages",
+            "Start the project's [screens] environment on your current work, open every page "
+            "at 390, 768 and 1280 wide in a real browser, and save screenshots in "
+            ".prat-screens/ in your worktree. Returns the picture paths and the layout faults "
+            "found. Open the pictures with your file-reading tool and look at them: judge them "
+            "against the design direction and fix what does not look finished. Takes a minute.",
+            {},
+            look_at_pages,
         ),
         PratTool(
             "job_status",
