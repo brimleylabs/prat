@@ -115,6 +115,7 @@ def run_draft(settings: Settings, db: Database, pid: str, reply: dict[str, Any] 
 
 
 def test_draft_revise_and_create(settings: Settings, db: Database, tmp_path: Path) -> None:
+    settings.new_project_build = "milestones"  # a card per milestone
     settings.projects_dir = tmp_path / "projects"
     p = newproject.start(
         settings.home, title="Tracker", idea="Track signups by source for the team."
@@ -194,6 +195,7 @@ def test_plain_text_reads_without_tables_or_diagram(settings: Settings, db: Data
 def test_approve_onto_an_existing_project_files_cards_and_creates_nothing(
     settings: Settings, db: Database, project: Project, tmp_path: Path
 ) -> None:
+    settings.new_project_build = "milestones"  # a card per milestone
     settings.projects_dir = tmp_path / "projects"
     p = newproject.start(
         settings.home, title="Tracker", idea="Track signups by source for the team."
@@ -225,6 +227,7 @@ def test_show_json_lines_milestones_up_with_cards(
 
     from prat.cli import app
 
+    settings.new_project_build = "milestones"  # a card per milestone
     settings.projects_dir = tmp_path / "projects"
     p = newproject.start(
         settings.home, title="Tracker", idea="Track signups by source for the team."
@@ -296,6 +299,7 @@ def test_research_that_fails_never_stops_the_draft(
 def test_design_direction_and_pages_reach_the_document_and_every_card(
     settings: Settings, db: Database, project: Project, tmp_path: Path
 ) -> None:
+    settings.new_project_build = "milestones"  # a card per milestone
     settings.projects_dir = tmp_path / "projects"
     reply = proposal_json()
     reply["design"] = {"direction": "Warm paper and ink", "palette": "cream #f6f1e7, ink #1d1b16",
@@ -337,3 +341,29 @@ def test_a_new_project_starts_with_the_template_projects_skills(
     got = sorted(x.name for x in project_skills(settings.home, project.slug).iterdir())
     assert got == ["animate", "frontend-design"]
     assert any(h["kind"] == "skills" for h in p.history)
+
+
+def test_by_default_one_agent_builds_the_whole_first_version(
+    settings: Settings, db: Database, project: Project, tmp_path: Path
+) -> None:
+    from prat.domain import CardKind
+
+    settings.projects_dir = tmp_path / "projects"
+    settings.new_project_build_budget_usd = 25.0
+    reply = proposal_json()
+    reply["design"] = {"direction": "Warm paper and ink"}
+    reply["pages"] = ["/", "/planes/dart"]
+    p = newproject.start(
+        settings.home, title="Tracker", idea="Track signups by source for the team."
+    )
+    p = run_draft(settings, db, p.id, reply)
+    p = newproject.create_for(settings, db, p.id, onto=project.slug)
+    assert p.status == "created" and len(p.cards) == 1, p.error
+    with db.session() as session:
+        card = store.get_card(session, p.cards[0])
+        assert card.kind is CardKind.SETUP and card.budget_usd == 25.0 and card.parent_id is None
+        assert "start to finish" in card.title
+        for m in p.proposal["milestones"]:
+            assert m["title"] in card.goal
+        assert "report_progress" in card.goal and "[screens]" in card.goal
+        assert "Warm paper and ink" in card.goal

@@ -217,6 +217,11 @@ class Settings(BaseSettings):
     # A project whose own skills (design, animation, ...) every new project starts with, for
     # example "web-app-template". Empty: new projects start with PRAT's library only.
     new_project_skills_from: str = ""
+    # How an approved new project is built: "single" files one card that one agent builds start to
+    # finish, every milestone in one session (fast, nothing handed between agents); "milestones"
+    # files a card per milestone. new_project_build_budget_usd is that one card's budget.
+    new_project_build: Literal["single", "milestones"] = "single"
+    new_project_build_budget_usd: float = Field(default=40.0, gt=0)
     # A command run in a new project's repository after its first commit to make and link its
     # remote, with {slug}, {name} and {path} filled in, for example
     # ["gh", "repo", "create", "you/{slug}", "--private", "--source", ".", "--push"].

@@ -797,6 +797,68 @@ def create_repository(
     return path
 
 
+SINGLE_GOAL = """\
+
+Then, in this same session, build the whole first version: every milestone below, in order. You
+are the one agent for this project start to finish, with every skill you need; nobody else
+picks up after you. After each milestone, check it before moving on: run the gates, start the
+environment and look at every page it touched at 390 and 1280 wide (take screenshots and read
+them) against the design direction, and fix what does not look finished. Call report_progress
+after each milestone (phase: the milestone's title, done: milestones finished, total: {total}),
+and once while working on a long one. Commit as you go. Finish only when every milestone is done,
+its acceptance criteria are met and the pages look finished. Deploying is not your job.
+
+The milestones:
+
+{milestones}"""
+
+
+def single_card(
+    session: Any, project: Any, proposal: Proposal, *, onto: bool, budget_usd: float | None
+) -> list[int]:
+    """One card for the whole first version: one agent builds every milestone start to finish
+    (a setup card, so it may write the project file and has the network to install)."""
+    from prat import store
+    from prat.domain import CardKind, Complexity
+    from prat.setup_agent import SETUP_CRITERIA
+
+    plan = proposal.proposal
+    milestones = plan["milestones"]
+    pages = ", ".join(plan.get("pages") or ["/"])
+    design = plan.get("design") or {}
+    direction = "; ".join(f"{k}: {v}" for k, v in design.items() if v)
+    listing = "\n\n".join(
+        f"{i + 1}. {m['title']}\n{m['goal']}\nAcceptance criteria:\n{m['acceptance_criteria']}"
+        for i, m in enumerate(milestones)
+    )
+    first = milestones[0]
+    goal = (
+        ONTO_FOUNDATION_GOAL.format(
+            foundation_goal=first["goal"], architecture=architecture_markdown(proposal), pages=pages
+        )
+        if onto
+        else FOUNDATION_GOAL.format(foundation_goal=first["goal"], pages=pages)
+    ) + SINGLE_GOAL.format(total=len(milestones), milestones=listing)
+    if direction:
+        goal += f"\n\nFollow the design direction throughout ({direction})."
+    criteria = "\n".join(
+        x for x in [*(m["acceptance_criteria"] for m in milestones), SETUP_CRITERIA] if x
+    )
+    card = store.add_card(
+        session,
+        project,
+        title=f"{plan['name']}: the first version, start to finish",
+        goal=goal,
+        acceptance_criteria=criteria,
+        complexity=Complexity.MEDIUM,
+        kind=CardKind.SETUP,
+        ready=True,
+        budget_usd=budget_usd,
+    )
+    session.flush()
+    return [card.id]
+
+
 def milestone_cards(
     session: Any, project: Any, proposal: Proposal, settings: Any, *, onto: bool = False
 ) -> list[int]:
@@ -903,7 +965,7 @@ def create(
         try:
             with db.session() as session:
                 project = store.get_project(session, onto)
-                proposal.cards = milestone_cards(session, project, proposal, settings, onto=True)
+                proposal.cards = _file_cards(session, project, proposal, settings, onto=True)
             proposal.project = onto
             proposal.status = "created"
             proposal.note("created", f"cards {proposal.cards} filed onto project {onto}", "prat")
@@ -930,7 +992,7 @@ def create(
                 spec=ProjectSpec(name=proposal.name, default_branch="main"),
                 client=client,
             )
-            proposal.cards = milestone_cards(session, project, proposal, settings)
+            proposal.cards = _file_cards(session, project, proposal, settings, onto=False)
         proposal.project = proposal.slug
         proposal.status = "created"
         proposal.note("created", f"project {proposal.slug} with cards {proposal.cards}", "prat")
@@ -941,6 +1003,17 @@ def create(
         proposal.error = f"creating the project failed: {exc}"[:1000]
         proposal.note("failed", proposal.error, "prat")
     return save(home, proposal)
+
+
+def _file_cards(
+    session: Any, project: Any, proposal: Proposal, settings: Any, *, onto: bool
+) -> list[int]:
+    """One card built start to finish by one agent (new_project_build = "single", the default), or
+    a card per milestone."""
+    if getattr(settings, "new_project_build", "single") == "single":
+        budget = getattr(settings, "new_project_build_budget_usd", None)
+        return single_card(session, project, proposal, onto=onto, budget_usd=budget)
+    return milestone_cards(session, project, proposal, settings, onto=onto)
 
 
 def _note_skills(proposal: Proposal, names: list[str]) -> None:
