@@ -30,6 +30,9 @@ log = logging.getLogger(__name__)
 
 HELD = "held_elsewhere"
 LINKED = "linked"
+# The hub cancelled the card (it answers 410): stopped here, never reported again.
+CANCELLED = "cancelled"
+GONE = 410
 # A status change the hub refused (409) is often "not yet" (merged waits for a person's
 # approval) and sometimes "never" (the hub sent the card back): either way it is reported once
 # and tried again quietly every REFUSED_RETRY_SECONDS, never every pass.
@@ -60,6 +63,8 @@ class SyncReport:
     ignored: int = 0
     # Local ids of cards created ready by this pass: the server queues them at once.
     ready: list[int] = field(default_factory=list)
+    # Local ids of cards cancelled on the hub: the server stops and cancels them here.
+    cancelled: list[int] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
     note: str = ""
 
@@ -223,6 +228,19 @@ def _progress(card: Any) -> dict[str, Any] | None:
     return out
 
 
+def _cancelled_on_hub(db: Database, hub_id: int, report: SyncReport) -> None:
+    """The hub cancelled this card: stop reporting it, and have the server cancel it here."""
+    with db.session() as session:
+        hub = session.get(HubCard, hub_id)
+        if hub is None:
+            return
+        hub.state = CANCELLED
+        card = store.get_card(session, hub.card_id)
+        if card.status not in (CardStatus.DONE, CardStatus.CANCELLED):
+            report.cancelled.append(card.id)
+        session.commit()
+
+
 def _push_card(
     settings: Settings, db: Database, client: HubClient, hub_id: int, report: SyncReport
 ) -> None:
@@ -306,6 +324,9 @@ def push_all(settings: Settings, db: Database, client: HubClient, report: SyncRe
         try:
             _push_card(settings, db, client, hub_id, report)
         except HubError as exc:
+            if exc.status == GONE:
+                _cancelled_on_hub(db, hub_id, report)
+                continue
             report.problems.append(f"hub card row {hub_id}: {exc}")
 
 
@@ -366,6 +387,7 @@ async def watch(
     propose: Propose | None = None,
     client_factory: Callable[[Settings], HubClient] = make_client,
     on_ready: Callable[[list[int]], None] | None = None,
+    on_cancel: Callable[[list[int]], None] | None = None,
 ) -> None:
     """The server's sync loop; started only when :func:`job_state` says it runs.
 
@@ -384,6 +406,8 @@ async def watch(
                 log.warning("hub sync: %s", problem)
             if on_ready is not None and report.ready:
                 on_ready(report.ready)
+            if on_cancel is not None and report.cancelled:
+                on_cancel(report.cancelled)
         except HubError as exc:
             log.warning("hub sync: %s", exc)
         except Exception:
@@ -400,12 +424,21 @@ def start(
     propose: Propose | None = None,
     client_factory: Callable[[Settings], HubClient] = make_client,
     on_ready: Callable[[list[int]], None] | None = None,
+    on_cancel: Callable[[list[int]], None] | None = None,
 ) -> asyncio.Task[None] | None:
     """Start the loop under ``prat serve``, or return None (and do nothing) when it is off."""
     if not job_state(settings)[0]:
         return None
     return asyncio.create_task(
-        watch(settings, db, stop, propose=propose, client_factory=client_factory, on_ready=on_ready)
+        watch(
+            settings,
+            db,
+            stop,
+            propose=propose,
+            client_factory=client_factory,
+            on_ready=on_ready,
+            on_cancel=on_cancel,
+        )
     )
 
 

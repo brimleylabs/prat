@@ -41,6 +41,7 @@ class FakeHub:
         self.requests: list[tuple[str, str, Any]] = []
         self.claim_status = 200
         self.event_status = 200
+        self.heartbeat_status = 200
         self.approvals: list[dict[str, Any]] = []
         self.failures = 0  # answer 500 this many times first
 
@@ -58,6 +59,8 @@ class FakeHub:
             return httpx.Response(self.claim_status)
         if path.endswith("/events"):
             return httpx.Response(self.event_status, json={})
+        if path.endswith("/heartbeat"):
+            return httpx.Response(self.heartbeat_status, json={})
         if path.endswith("/approvals"):
             return httpx.Response(200, json=self.approvals)
         return httpx.Response(200, json={})
@@ -718,3 +721,19 @@ async def test_an_adopted_card_is_reported_not_duplicated(
         assert len(store.list_cards(session, store.get_project(session, link.project))) == 1
     assert hub.posts("/claim") == [{"lease_seconds": 120}]
     assert [e["to_status"] for e in hub.posts("/events")] == ["building", "in_review", "merged"]
+
+
+async def test_a_card_cancelled_on_the_hub_is_handed_to_the_server_to_stop(
+    linked: Settings, db: Database, hub: FakeHub
+) -> None:
+    hub.cards = [hub_card()]
+    await run_sync(linked, db, hub)
+    move(db, local_card(db), CardStatus.READY)
+    move(db, local_card(db), CardStatus.RUNNING)
+    await run_sync(linked, db, hub)
+
+    hub.heartbeat_status = 410
+    report = await run_sync(linked, db, hub)
+    assert report.cancelled == [local_card(db)] and not report.problems
+    again = await run_sync(linked, db, hub)
+    assert again.cancelled == []  # never reported again

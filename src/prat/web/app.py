@@ -336,8 +336,25 @@ def create_app(
             if started:
                 log.warning("hub cards queued as they arrived: %s", started)
 
+        async def cancel_hub_card(card_id: int) -> None:
+            try:
+                await engine.cancel(card_id)
+            except Exception:
+                log.exception("could not cancel hub-cancelled card %s", card_id)
+
+        def cancel_hub_cards(card_ids: list[int]) -> None:
+            # Cards cancelled on the hub: stop their runs and cancel them here.
+            for card_id in card_ids:
+                log.warning("hub cancelled card %s; stopping it", card_id)
+                asyncio.create_task(cancel_hub_card(card_id))  # noqa: RUF006
+
         hub = hub_sync.start(
-            settings, context.db, stop_alerts, propose=triage, on_ready=queue_hub_cards
+            settings,
+            context.db,
+            stop_alerts,
+            propose=triage,
+            on_ready=queue_hub_cards,
+            on_cancel=cancel_hub_cards,
         )
         try:
             yield
