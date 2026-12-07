@@ -805,3 +805,14 @@ def test_sandboxed_installs_never_open_publishing_or_other_network(tmp_path: Pat
         .decide(ToolCall.bash("npm install three"))
         .allowed
     )
+
+
+def test_the_runs_own_folder_is_readable_inside_a_denied_home(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    run = home / "runs" / "run-7"
+    work = tmp_path / "work"
+    for d in (run / "screens", work, home / "config"):
+        d.mkdir(parents=True)
+    policy = Policy(Autonomy.READ_ONLY, work, denied_roots=[home], readable_roots=[run])
+    assert policy.check_read(str(run / "screens" / "home-390.png")).allowed
+    assert not policy.check_read(str(home / "config" / "config.toml")).allowed

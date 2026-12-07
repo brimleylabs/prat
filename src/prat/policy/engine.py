@@ -399,8 +399,12 @@ class Policy:
         denied_commands: Iterable[tuple[str, str]] = (),
         project_files: bool = False,
         package_installs: bool = False,
+        readable_roots: Iterable[Path] = (),
     ) -> None:
         self.autonomy = autonomy
+        # Folders an agent may read although they sit inside a denied root: the run's own
+        # folder (screenshots and the review note), never anything else of PRAT's.
+        self.readable_roots = [paths.resolve(p) for p in readable_roots]
         self.package_installs = package_installs
         self.denied_commands = [(pattern, reason) for pattern, reason in denied_commands]
         self.web_access = web_access
@@ -490,6 +494,8 @@ class Policy:
             return Decision.deny(f"{raw} looks like a secret file")
         if paths.is_within(target, self.workdir):
             return Decision.allow("read inside the worktree")
+        if any(paths.is_within(target, root) for root in self.readable_roots):
+            return Decision.allow("read inside the run's own folder")
         for root in self.denied_roots:
             if paths.is_within(target, root):
                 return Decision.deny(f"{raw} is inside a protected location")
@@ -701,6 +707,8 @@ class Policy:
             if self._is_secret_path(target):
                 return Decision.deny(f"{shown} looks like a secret file")
             if paths.is_within(target, self.workdir):
+                return Decision.allow()
+            if any(paths.is_within(target, root) for root in self.readable_roots):
                 return Decision.allow()
             for root in self.denied_roots:
                 if paths.is_within(target, root):

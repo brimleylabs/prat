@@ -3205,6 +3205,8 @@ class Engine:
             # In the sandbox, installs reach the package registries only (egress proxy).
             package_installs=self.settings.sandbox == "docker"
             and self.settings.sandbox_package_installs,
+            # The run's folder holds the pages' screenshots the reviewer must open.
+            readable_roots=[ctx.run_dir],
         )
 
     def _guarded(
