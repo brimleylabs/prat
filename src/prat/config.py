@@ -222,6 +222,10 @@ class Settings(BaseSettings):
     # files a card per milestone. new_project_build_budget_usd is that one card's budget.
     new_project_build: Literal["single", "milestones"] = "single"
     new_project_build_budget_usd: float = Field(default=40.0, gt=0)
+    # A setup card (a project's first version, built start to finish) changes far more than a
+    # normal card: its diff may reach these sizes instead of the project's max_diff_lines/files.
+    setup_max_diff_lines: int = Field(default=60000, ge=1)
+    setup_max_diff_files: int = Field(default=2000, ge=1)
     # A command run in a new project's repository after its first commit to make and link its
     # remote, with {slug}, {name} and {path} filled in, for example
     # ["gh", "repo", "create", "you/{slug}", "--private", "--source", ".", "--push"].

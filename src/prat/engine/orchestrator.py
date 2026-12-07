@@ -868,6 +868,8 @@ class Engine:
             title = card.title
             run = store.latest_run(session, card)
             spec = ProjectSpec.model_validate(run.spec) if run and run.spec else _spec_of(project)
+            if card.kind is CardKind.SETUP:
+                spec = self._setup_limits(spec)
             evidence = _Evidence.of(run)
         async with self._project_lock(project.id):
             head = await asyncio.to_thread(Git(agent).rev_parse, f"refs/heads/{branch}")
@@ -3574,6 +3576,15 @@ class Engine:
             )
         return StepResult(detail=detail)
 
+    def _setup_limits(self, spec: ProjectSpec) -> ProjectSpec:
+        """A setup card builds a whole first version: it may change up to the setup limits."""
+        return spec.model_copy(
+            update={
+                "max_diff_lines": max(spec.max_diff_lines, self.settings.setup_max_diff_lines),
+                "max_diff_files": max(spec.max_diff_files, self.settings.setup_max_diff_files),
+            }
+        )
+
     async def _step_verify(self, ctx: _Ctx, active: _Active) -> StepResult:
         worktree, spec, base = ctx.worktree_path, ctx.project_spec, ctx.base
         stats = await asyncio.to_thread(self.worktrees.diff_stats, worktree, base)
@@ -3581,7 +3592,7 @@ class Engine:
         findings = check_diff(
             stats,
             diff,
-            spec,
+            self._setup_limits(spec) if ctx.is_setup else spec,
             case_insensitive=paths.is_case_insensitive(worktree),
             project_files=ctx.is_setup,
         )

@@ -5,6 +5,8 @@ import threading
 import time
 from pathlib import Path
 
+from prat.config import Settings
+from prat.db import Database
 from prat.git.worktree import DiffFile, DiffStats
 from prat.projects import ProjectSpec
 from prat.verification import check_diff, empty_diff_finding, run_command, run_gates
@@ -164,3 +166,14 @@ def test_secret_literal_in_added_lines() -> None:
     )
     assert [(f.kind, f.path) for f in findings] == [("secret_literal", "settings.py")]
     assert key not in findings[0].message
+
+
+def test_a_setup_card_may_change_a_whole_first_version(settings: Settings, db: Database) -> None:
+    from conftest import make_engine
+    from prat.runtime import FakeScript
+
+    engine, _ = make_engine(settings, db, FakeScript.parse([]))
+    spec = ProjectSpec(name="app", max_diff_lines=5000, max_diff_files=200)
+    wide = engine._setup_limits(spec)
+    assert (wide.max_diff_lines, wide.max_diff_files) == (60000, 2000)
+    assert spec.max_diff_lines == 5000  # the project's own limit is unchanged for normal cards
