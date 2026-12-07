@@ -214,3 +214,27 @@ def test_approve_onto_an_existing_project_files_cards_and_creates_nothing(
         assert cards[p.cards[1]].depends_on == [foundation.id]
         with pytest.raises(store.NotFound):
             store.get_project(session, "signup-tracker")
+
+
+def test_show_json_lines_milestones_up_with_cards(
+    settings: Settings, db: Database, project: Project, tmp_path: Path
+) -> None:
+    import json as jsonlib
+
+    from typer.testing import CliRunner
+
+    from prat.cli import app
+
+    settings.projects_dir = tmp_path / "projects"
+    p = newproject.start(
+        settings.home, title="Tracker", idea="Track signups by source for the team."
+    )
+    p = run_draft(settings, db, p.id, proposal_json())
+    p = newproject.create_for(settings, db, p.id, onto=project.slug)
+    result = CliRunner().invoke(
+        app, ["--home", str(settings.home), "newproject", "show", p.id, "--json"]
+    )
+    assert result.exit_code == 0, result.output
+    shown = jsonlib.loads(result.output)
+    assert shown["project"] == project.slug and shown["cards"] == p.cards
+    assert len(shown["milestones"]) == len(p.cards) and shown["milestones"][1]["depends_on"] == [0]

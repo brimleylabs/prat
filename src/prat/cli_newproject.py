@@ -118,6 +118,14 @@ def show(
     plain: Annotated[
         bool, typer.Option("--plain", help="Status and the proposal as plain text, for a thread.")
     ] = False,
+    as_json: Annotated[
+        bool,
+        typer.Option(
+            "--json",
+            help="Status, project, cards and milestones as JSON (each milestone filed as the card "
+            "at the same position), for tools.",
+        ),
+    ] = False,
 ) -> None:
     """A proposal: the architecture, status and what happened."""
     with _database(ctx) as (settings, _db):
@@ -125,6 +133,30 @@ def show(
             proposal = newproject.get(settings.home, proposal_id)
         except newproject.NewProjectError as exc:
             raise _fail(str(exc)) from exc
+    if as_json:
+        import json
+
+        plan = proposal.proposal or {}
+        typer.echo(
+            json.dumps(
+                {
+                    "id": proposal.id,
+                    "status": proposal.status,
+                    "name": proposal.name,
+                    "slug": proposal.slug,
+                    "project": proposal.project,
+                    "cards": proposal.cards,
+                    "milestones": [
+                        {
+                            k: m.get(k)
+                            for k in ("title", "goal", "acceptance_criteria", "depends_on")
+                        }
+                        for m in plan.get("milestones") or []
+                    ],
+                }
+            )
+        )
+        return
     if plain:
         typer.echo(f"status: {proposal.status}")
         typer.echo(f"project: {proposal.project or ''}")
