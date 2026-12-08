@@ -49,18 +49,23 @@ def test_the_tool_returns_what_the_look_found(tmp_path: Path) -> None:
     assert asked == ["", "/beds/1"]
 
 
-def test_a_builder_adds_pages_to_its_cards_screen_checks() -> None:
+def test_a_builder_adds_pages_to_its_cards_screen_checks(tmp_path: Path) -> None:
     from prat.engine.orchestrator import Engine
     from prat.projects import ProjectSpec
 
     engine = Engine.__new__(Engine)
     engine._extra_pages = {}
+    engine.settings = type("S", (), {"home": tmp_path})()
     assert engine._add_screen_pages(7, "/beds/1, not-a-path, /beds/2") == ["/beds/1", "/beds/2"]
     spec = ProjectSpec.model_validate(
         {"name": "s", "screens": {"environment": "app", "pages": ["/", "/beds/1"]}}
     )
     assert engine._with_extra_pages(spec, 7).screens.pages == ["/", "/beds/1", "/beds/2"]
     assert engine._with_extra_pages(spec, 8).screens.pages == ["/", "/beds/1"]
+    restarted = Engine.__new__(Engine)
+    restarted._extra_pages = {}
+    restarted.settings = engine.settings
+    assert restarted._with_extra_pages(spec, 7).screens.pages == ["/", "/beds/1", "/beds/2"]
 
 
 def test_pictures_land_in_the_worktree_and_stay_out_of_git(tmp_path: Path) -> None:

@@ -28,6 +28,7 @@ import asyncio
 import contextlib
 import dataclasses
 import functools
+import json
 import logging
 import re
 import subprocess
@@ -2555,6 +2556,8 @@ class Engine:
         """``spec`` with the pages this card's builder added for screen checks (a page the card
         makes, which the protected project file does not list yet)."""
         extra = self._extra_pages.get(card_id)
+        if extra is None:
+            extra = self._extra_pages[card_id] = self._load_extra_pages(card_id)
         if not extra or spec.screens is None:
             return spec
         pages = list(dict.fromkeys([*spec.screens.pages, *extra]))[:MAX_SCREEN_PAGES]
@@ -2570,10 +2573,29 @@ class Engine:
             if SCREEN_PAGE_RE.match(page.strip())
         ][:MAX_EXTRA_PAGES]
         if taken:
-            kept = self._extra_pages.setdefault(card_id, [])
+            kept = self._extra_pages.get(card_id)
+            if kept is None:
+                kept = self._extra_pages[card_id] = self._load_extra_pages(card_id)
             kept.extend(p for p in taken if p not in kept)
             del kept[MAX_EXTRA_PAGES:]
+            with contextlib.suppress(OSError):
+                path = self._extra_pages_path(card_id)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(kept))
         return taken
+
+    def _extra_pages_path(self, card_id: int) -> Path:
+        return self.settings.home / "screen-pages" / f"card-{card_id}.json"
+
+    def _load_extra_pages(self, card_id: int) -> list[str]:
+        """The pages a builder added for this card, kept across restarts."""
+        try:
+            pages = json.loads(self._extra_pages_path(card_id).read_text())
+        except (OSError, ValueError):
+            return []
+        return [p for p in pages if isinstance(p, str) and SCREEN_PAGE_RE.match(p)][
+            :MAX_EXTRA_PAGES
+        ]
 
     async def _look_for_agent(self, ctx: _Ctx) -> str:
         """Screenshots of the card's pages on its worktree as it is now (the project file there,
