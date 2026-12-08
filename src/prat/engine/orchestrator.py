@@ -356,6 +356,9 @@ class _Active:
     )
     # Finish checks running in a builder's own worktree: (stop, set when it has let go).
     finishing: dict[str, tuple[threading.Event, asyncio.Event]] = field(default_factory=dict)
+    # Trees whose kept finish-check pass ran in the card's sandbox, so verify, which would run
+    # the same gates in the same sandbox, can keep it.
+    sandboxed: set[str] = field(default_factory=set)
     # The card's held-out test being written (prat.engine.heldout), and how it ran on each
     # worktree: its first run, then its run after the builder was shown it failing.
     held_out: asyncio.Task[Any] | None = None
@@ -2265,7 +2268,6 @@ class Engine:
         if (
             not self.settings.finish_checks
             or self.settings.finish_check_rounds < 1
-            or self.settings.sandbox == "docker"
             or ctx.is_setup
             or ctx.card_kind is not CardKind.CHANGE
             or not spec.verify.gates
@@ -2319,6 +2321,18 @@ class Engine:
                 logs = ctx.run_dir / f"finish-{tree[:10]}"
                 await asyncio.to_thread(logs.mkdir, parents=True, exist_ok=True)
                 env = _database_env(spec, ctx.card_id, self._environ(ctx.project_slug))
+                sandbox: Sandbox | None = None
+                if self.settings.sandbox == "docker":
+                    # The gates run where verify runs them: in this worktree's sandbox, whose
+                    # home holds what the setup installed. Each gate is its own container, so
+                    # the builder's shell in the same sandbox is untouched.
+                    try:
+                        sandbox = await asyncio.to_thread(
+                            self._sandbox, dataclasses.replace(ctx, worktree=worktree), env
+                        )
+                    except SandboxError as exc:
+                        ctx.journal.append("verify.finish_skipped", {"sandbox": str(exc)[:300]})
+                        return None
                 stop, idle = threading.Event(), asyncio.Event()
                 active.finishing[slot] = (stop, idle)
                 running_gates = asyncio.ensure_future(
@@ -2333,6 +2347,7 @@ class Engine:
                                 spec.verify.timeout_seconds, self.settings.gate_timeout_seconds
                             ),
                             env=env or None,
+                            sandbox=sandbox,
                         )
                     )
                 )
@@ -2389,8 +2404,15 @@ class Engine:
                     if previous is not None:
                         previous[1].set()
                     active.gates[slot] = (tree, threading.Event(), kept)
-                # The project's own checks pass: now the test written from the card alone.
-                held_said = await self._held_out_check(ctx, active, worktree, commit, slot)
+                    if self.settings.sandbox == "docker":
+                        active.sandboxed.add(tree)
+                # The project's own checks pass: now the test written from the card alone. It
+                # runs on this machine, so not with a sandbox, whose dependencies live in it.
+                held_said = (
+                    None
+                    if self.settings.sandbox == "docker"
+                    else await self._held_out_check(ctx, active, worktree, commit, slot)
+                )
                 if held_said:
                     rounds += 1
                     return held_said
@@ -3781,7 +3803,11 @@ class Engine:
                 sandbox = await asyncio.to_thread(self._sandbox, ctx, gate_env, gate_spec)
             except SandboxError as exc:
                 sandbox, gates = None, [sandbox_gate(str(exc))]
-            if not gates and speculated is not None and sandbox is None:
+            if (
+                not gates
+                and speculated is not None
+                and (sandbox is None or head_tree in active.sandboxed)
+            ):
                 gates = speculated
             elif not gates:
                 gates = await asyncio.to_thread(

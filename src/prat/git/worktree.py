@@ -24,6 +24,7 @@ import re
 import shutil
 import stat
 import subprocess
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -221,7 +222,20 @@ class WorktreeManager:
         check_project_paths(checkout, agent)
         if not Git(checkout).is_repo():
             raise CloneError(f"{checkout} is not a git repository")
+        # One preparation of a clone at a time. A cancelled run's clone keeps going on its
+        # thread (a thread cannot be cancelled), and a resumed run preparing the same clone
+        # beside it found the folder empty, then not: "Directory not empty" failed the card.
+        with _clone_lock(agent):
+            return self._prepare_agent_clone(checkout, agent, default_branch, author=author)
 
+    def _prepare_agent_clone(
+        self,
+        checkout: Path,
+        agent: Path,
+        default_branch: str,
+        *,
+        author: tuple[str, str] | None,
+    ) -> CloneInfo:
         warnings: list[str] = []
         created = False
         if agent.exists() and any(agent.iterdir()) and not Git(agent).is_repo():
@@ -260,13 +274,17 @@ class WorktreeManager:
                     str(checkout),
                     str(staging),
                 )
-                if agent.exists():
-                    agent.rmdir()  # empty: checked above
-                staging.rename(agent)
+                if agent.exists() and any(agent.iterdir()):
+                    # Made meanwhile by another process: keep that one, drop this copy.
+                    warnings.append("the agent clone appeared while cloning; kept the one there")
+                else:
+                    if agent.exists():
+                        agent.rmdir()
+                    staging.rename(agent)
+                    created = True
             finally:
                 if staging.exists():
                     shutil.rmtree(staging, ignore_errors=True)
-            created = True
 
         info = self.refresh_agent_clone(agent, default_branch, author=author)
         return CloneInfo(agent, created, info.default_head, [*warnings, *info.warnings])
@@ -606,6 +624,16 @@ class WorktreeManager:
                 raise MergeConflict(branch, files)
             raise GitError(result.args, result.returncode, result.stdout, result.stderr)
         return git.head()
+
+
+_CLONE_LOCKS: dict[str, threading.Lock] = {}
+_CLONE_LOCKS_GUARD = threading.Lock()
+
+
+def _clone_lock(agent: Path) -> threading.Lock:
+    """The lock that serializes preparing the agent clone at ``agent`` in this process."""
+    with _CLONE_LOCKS_GUARD:
+        return _CLONE_LOCKS.setdefault(str(agent), threading.Lock())
 
 
 def _origin_matches(origin: str, checkout: Path) -> bool:

@@ -369,3 +369,41 @@ def test_a_container_cannot_repoint_git_and_a_planted_git_is_noticed(root: Path)
         assert box.tampered() == "sub/.git appeared in the worktree"
     finally:
         box.cleanup()
+
+
+# Passes only in a container, and only once ok.txt exists.
+FINISH_TOML = SANDBOXED_TOML.replace(
+    "sys.exit(0 if os.path.exists('/.dockerenv') else 3)",
+    "sys.exit(0 if os.path.exists('/.dockerenv') and os.path.exists('ok.txt') else 3)",
+)
+
+
+async def test_finish_checks_run_in_the_sandbox_and_verify_keeps_the_pass(
+    root: Path, settings: Settings, db: Database, project_factory: object
+) -> None:
+    from prat import store
+    from prat.journal import read_journal
+
+    project: Project = project_factory(project_toml=FINISH_TOML)  # type: ignore[operator]
+    card_id = add_card(db, project)
+    script = [
+        {"op": "write", "path": "hello.py", "content": "x = 1\n"},
+        {"op": "finish"},
+        {"op": "write", "path": "ok.txt", "content": "ok\n"},
+        {"op": "finish", "message": "fixed"},
+    ]
+    engine, runtime = make_engine(
+        settings, db, FakeScript.parse(script), sandbox="docker", sandbox_image=IMAGE,
+        race_builders=1,
+    )  # fmt: skip
+    result = await engine.run_card(card_id)
+    assert result.card_status is CardStatus.REVIEW, result
+    with db.session() as session:
+        run = store.latest_run(session, store.get_card(session, card_id))
+        assert run is not None and run.journal_path
+        journal = list(read_journal(Path(run.journal_path)))
+    # Told in the same session (one session, a failed check then a pass), and the pass, which
+    # ran in the container, is the one verify keeps instead of running the gates again.
+    assert len(runtime.sessions) == 1
+    assert [e.data["passed"] for e in journal if e.kind == "verify.finish_check"] == [False, True]
+    assert "verify.speculative_kept" in [e.kind for e in journal]

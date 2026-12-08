@@ -588,6 +588,12 @@ class MessageMapper:
     _helper_streamed: set[str] = field(default_factory=set)
     # Where Claude Code keeps session transcripts (a helper's own usage is read from there).
     config_dirs: tuple[Path, ...] = ()
+    # The lead's messages arrive with the usage they started with: their output tokens are a
+    # handful, and the real count is written to the session transcript once each one ends.
+    # Message key -> (model, usage counted so far), for messages not yet trued up.
+    _counted: dict[str, tuple[str | None, dict[str, Any]]] = field(default_factory=dict)
+    _transcript: Path | None = None
+    _transcript_offset: int = 0
 
     def map(self, message: Any) -> list[RuntimeEvent]:
         if isinstance(message, TaskNotificationMessage):
@@ -664,9 +670,14 @@ class MessageMapper:
                     events.append(ToolCallEvent(block.id, block.name, tool_input))
                 events.extend(self._crew_call(block.id, block.name, tool_input, agent))
         key = message.message_id or message.uuid
+        if lead and key is not None and key not in self._seen_messages and self._counted:
+            # A new message: the ones before it have ended and are in the transcript.
+            events.extend(self._true_up())
         if message.usage and (key is None or key not in self._seen_messages):
             if key is not None:
                 self._seen_messages.add(key)
+                if lead:
+                    self._counted[key] = (message.model, dict(message.usage))
             usage = message.usage
             usd = estimate_cost(message.model, usage)
             if usd > 0:
@@ -801,8 +812,70 @@ class MessageMapper:
                 events.append(ToolResultEvent(call_id, ok=not block.is_error, output=text))
         return events
 
+    def _true_up(self) -> list[RuntimeEvent]:
+        """The lead's ended messages at their real usage, read from the new lines of the session
+        transcript (<config>/projects/*/<session>.jsonl): what the stream counted for each is
+        topped up by the difference, so the running cost and the budget check see the output
+        tokens as they are spent rather than only when the session's total arrives."""
+        if not self.session_id or not self.config_dirs:
+            return []
+        if self._transcript is None:
+            found = next(
+                (
+                    path
+                    for base in self.config_dirs
+                    for path in (base / "projects").glob(f"*/{self.session_id}.jsonl")
+                ),
+                None,
+            )
+            if found is None:
+                return []
+            self._transcript = found
+        try:
+            with self._transcript.open("rb") as handle:
+                handle.seek(self._transcript_offset)
+                chunk = handle.read()
+        except OSError:
+            return []
+        end = chunk.rfind(b"\n")
+        if end < 0:
+            return []
+        self._transcript_offset += end + 1  # a half-written last line waits for the next read
+        events: list[RuntimeEvent] = []
+        for line in chunk[: end + 1].splitlines():
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            message = entry.get("message") if isinstance(entry, dict) else None
+            if not isinstance(message, dict) or not isinstance(message.get("usage"), dict):
+                continue
+            key = str(message.get("id") or "")
+            if key not in self._counted:
+                continue
+            model, counted = self._counted.pop(key)
+            final = message["usage"]
+            usd = estimate_cost(model, final) - estimate_cost(model, counted)
+            more = _int(final, "output_tokens") - _int(counted, "output_tokens")
+            if usd > 1e-9:
+                self.estimated_usd += usd
+                events.append(
+                    CostEvent(
+                        usd=usd,
+                        output_tokens=max(0, more),
+                        input_tokens=max(
+                            0, _int(final, "input_tokens") - _int(counted, "input_tokens")
+                        ),
+                        model=model or "",
+                        agent="lead",
+                    )
+                )
+        return events
+
     def _result(self, message: ResultMessage) -> list[RuntimeEvent]:
         events: list[RuntimeEvent] = list(self._session(message.session_id))
+        if self._counted:
+            events.extend(self._true_up())
         if message.total_cost_usd is not None:
             delta = float(message.total_cost_usd) - self.estimated_usd
             if abs(delta) > 1e-9:

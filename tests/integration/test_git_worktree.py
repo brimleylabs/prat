@@ -415,3 +415,43 @@ def test_a_clone_leaves_no_staging_folder_behind(
 ) -> None:
     manager.prepare_agent_clone(checkout, tmp_path / "agent", "main")
     assert not [p for p in tmp_path.iterdir() if ".cloning-" in p.name]
+
+
+def test_two_preparations_of_one_clone_at_once_both_succeed(
+    manager: WorktreeManager, checkout: Path, tmp_path: Path
+) -> None:
+    """A run cancelled mid-clone keeps cloning on its thread while the resumed run prepares the
+    same clone; the second found the folder empty, then not, and failed the card."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    agent = tmp_path / "agent"
+    agent.mkdir()  # an empty folder left where the clone belongs
+    with ThreadPoolExecutor(4) as pool:
+        infos = list(
+            pool.map(lambda _: manager.prepare_agent_clone(checkout, agent, "main"), range(4))
+        )
+    assert sum(info.created for info in infos) == 1  # one made it, the rest refreshed it
+    assert git(agent, "rev-parse", "HEAD") == git(checkout, "rev-parse", "HEAD")
+    assert not [p for p in tmp_path.iterdir() if ".cloning-" in p.name]
+
+
+def test_a_clone_made_meanwhile_by_another_process_is_kept(
+    manager: WorktreeManager, checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from prat.git import worktree as wt
+
+    agent = tmp_path / "agent"
+    real = wt.Git.run
+
+    def clone_then_race(self: wt.Git, *args: str, **kw: object) -> object:
+        out = real(self, *args, **kw)
+        if args and args[0] == "clone" and not agent.exists():
+            # Another process finishes its clone into place while this one was cloning.
+            real(wt.Git(tmp_path), "clone", "-q", "--", str(checkout), str(agent))
+        return out
+
+    monkeypatch.setattr(wt.Git, "run", clone_then_race)
+    info = manager.prepare_agent_clone(checkout, agent, "main")
+    assert not info.created and any("appeared while cloning" in w for w in info.warnings)
+    assert (agent / ".git").exists()
+    assert not [p for p in tmp_path.iterdir() if ".cloning-" in p.name]

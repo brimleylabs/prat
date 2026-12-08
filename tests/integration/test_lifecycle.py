@@ -919,10 +919,18 @@ async def test_a_restart_interrupts_running_and_queued_cards_and_picks_them_up(
     engine, _ = make_engine(settings, db, script, max_concurrent_per_project=1)
     first = engine.submit(running)
     engine.submit(waiting)
-    for _ in range(100):
+    # Wait until the run exists and is running, not just until the card is picked up: under a
+    # loaded machine the run row can lag the pick-up, and a restart before it has nothing to
+    # interrupt.
+    for _ in range(600):
         if engine.is_active(running):
-            break
+            with db.session() as session:
+                run = store.latest_run(session, store.get_card(session, running))
+                if run is not None and run.status is RunStatus.RUNNING:
+                    break
         await asyncio.sleep(0.05)
+    else:
+        pytest.fail("the long card never started running")
     await engine.suspend()
 
     assert first.cancelled() or first.done()

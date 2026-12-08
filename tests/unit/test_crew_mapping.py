@@ -215,3 +215,57 @@ def test_a_helper_whose_messages_streamed_is_not_counted_again(tmp_path: Any) ->
     mapper.map(say(TextBlock("working"), parent="t1", key="m2"))  # streamed, with its usage
     done = UserMessage(content=[ToolResultBlock("t1", "done")], tool_use_result={"agentId": "x1"})
     assert of(mapper.map(done), CostEvent) == []
+
+
+def test_the_leads_output_tokens_are_counted_as_its_messages_end(tmp_path: Any) -> None:
+    """The stream gives each message the usage it started with (a few output tokens): live cost
+    was about a twentieth of the output spent until the session's total arrived (PRAT Cloud
+    runs 75-83). Each ended message is topped up from the session transcript."""
+    import json as _json
+
+    from claude_agent_sdk import ResultMessage
+
+    started = {**USAGE, "output_tokens": 3}
+    transcript = tmp_path / "projects" / "-work" / "s1.jsonl"
+    transcript.parent.mkdir(parents=True)
+
+    def started_message(key: str) -> AssistantMessage:
+        return AssistantMessage(
+            content=[TextBlock("working")], model=MODEL, usage=started, message_id=key,
+            session_id="s1",
+        )  # fmt: skip
+
+    mapper = MessageMapper(config_dirs=(tmp_path,))
+    mapper.map(started_message("m1"))
+    at_start = mapper.estimated_usd
+    # m1 ends with 200 output tokens; the next line is still being written.
+    transcript.write_text(
+        _json.dumps({"message": {"id": "m1", "model": MODEL, "usage": USAGE}}) + "\n"
+        + '{"message": {"id": "m2"'
+    )  # fmt: skip
+    topped, m2_start = of(mapper.map(started_message("m2")), CostEvent)
+    assert topped.agent == "lead" and topped.output_tokens == 197 and topped.usd > 0
+    assert m2_start.output_tokens == 3
+    assert round(mapper.estimated_usd - at_start - topped.usd - m2_start.usd, 9) == 0
+    # m2 ends; the same message logged twice is topped up once.
+    line = _json.dumps({"message": {"id": "m2", "model": MODEL, "usage": USAGE}})
+    transcript.write_text(
+        _json.dumps({"message": {"id": "m1", "model": MODEL, "usage": USAGE}}) + "\n"
+        + line + "\n" + line + "\n"
+    )  # fmt: skip
+    full_two = mapper.estimated_usd
+    result = ResultMessage(
+        subtype="success", duration_ms=1, duration_api_ms=1, is_error=False, num_turns=2,
+        session_id="s1", total_cost_usd=None,
+    )  # fmt: skip
+    (second,) = of(mapper.map(result), CostEvent)
+    assert second.output_tokens == 197
+    assert round(mapper.estimated_usd - full_two - second.usd, 9) == 0
+    assert of(mapper.map(started_message("m3")), CostEvent)[0].output_tokens == 3  # m3's start
+
+
+def test_without_a_transcript_the_live_count_is_left_as_it_was(tmp_path: Any) -> None:
+    mapper = MessageMapper(config_dirs=(tmp_path,))
+    mapper.map(say(TextBlock("a"), key="m1"))
+    events = mapper.map(say(TextBlock("b"), key="m2"))
+    assert len(of(events, CostEvent)) == 1  # m2's own start, nothing topped up
