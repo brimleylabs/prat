@@ -174,7 +174,7 @@ class Verify(BaseModel):
     # clean checkout: what a CI job installs before its tests, never what setup generates
     # (databases, data folders).
     clean_keep: list[str] = Field(
-        default_factory=lambda: [".venv", "venv", "node_modules", "vendor"]
+        default_factory=lambda: [".venv", "venv", "node_modules", "vendor", ".prat/bin"]
     )
 
 

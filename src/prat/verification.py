@@ -257,11 +257,13 @@ def clean_copy(worktree: Path, commit: str, keep: Sequence[str]) -> Path:
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         tar.extractall(dest, filter="data")
     for name in keep:
-        source = worktree / name
-        target = dest / name
-        if "/" in name.strip("/") or name in ("", ".", ".."):
+        parts = Path(name.strip("/")).parts
+        if not parts or any(part in ("", ".", "..") for part in parts):
             continue
-        if source.exists() and not target.exists():
+        source = worktree.joinpath(*parts)
+        target = dest.joinpath(*parts)
+        if source.exists() and not target.exists() and not target.is_symlink():
+            target.parent.mkdir(parents=True, exist_ok=True)
             target.symlink_to(source, target_is_directory=source.is_dir())
     return dest
 

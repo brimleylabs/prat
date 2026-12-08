@@ -297,3 +297,14 @@ def test_a_clean_checkout_keeps_php_vendor(tmp_path: Path) -> None:
     code = "import pathlib, sys; sys.exit(0 if pathlib.Path('vendor/autoload.php').exists() else 6)"
     results = run_gates_clean(_clean_spec(code), tmp_path, commit, tmp_path / "logs")
     assert all(r.passed for r in results), results[-1].output_tail
+
+
+def test_a_clean_checkout_keeps_the_projects_prat_bin_links(tmp_path: Path) -> None:
+    from prat.verification import run_gates_clean
+
+    commit = _repo(tmp_path)
+    (tmp_path / ".prat" / "bin").mkdir(parents=True)
+    (tmp_path / ".prat" / "bin" / "php").write_text("#!/bin/sh")
+    code = "import pathlib, sys; sys.exit(0 if pathlib.Path('.prat/bin/php').exists() else 7)"
+    results = run_gates_clean(_clean_spec(code), tmp_path, commit, tmp_path / "logs")
+    assert all(r.passed for r in results), results[-1].output_tail
