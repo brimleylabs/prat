@@ -19,6 +19,7 @@ only reads, except for approve, which merges exactly as ``prat card approve`` do
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import time
 import webbrowser
 from datetime import UTC, datetime
@@ -30,6 +31,7 @@ from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
+from textual.css.query import NoMatches
 from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, Input, OptionList, Static
 
@@ -426,7 +428,9 @@ class MissionControl(App[None]):
 
     def _failed(self, exc: Exception) -> None:
         self._loading = False
-        self.query_one("#top", Static).update(Text(f" PRAT  could not read: {exc}", style=BAD))
+        # A read that ends after the screen has closed has nowhere to show; it is dropped.
+        with contextlib.suppress(NoMatches):
+            self.query_one("#top", Static).update(Text(f" PRAT  could not read: {exc}", style=BAD))
 
     def _show(self, snapshot: Snapshot) -> None:
         self._loading = False
@@ -450,7 +454,11 @@ class MissionControl(App[None]):
         if snap is None:
             return
         now = datetime.now(UTC)
-        self.query_one("#top", Static).update(self._top(snap, now))
+        try:
+            top = self.query_one("#top", Static)
+        except NoMatches:
+            return  # the read finished after the screen closed (shutting down): nothing to draw on
+        top.update(self._top(snap, now))
         alerts = list(snap.alerts) + [
             f"{deck.name}: {alert}" for deck in self.remotes for alert in deck.alerts
         ]
