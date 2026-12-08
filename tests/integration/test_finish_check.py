@@ -164,3 +164,56 @@ async def test_a_loser_cut_off_mid_check_lets_go_of_its_worktree(
     run, _ = events(db, card_id)
     files = git(Path(project.agent_path), "ls-tree", "-r", "--name-only", str(run.branch))
     assert "rival.py" in files and "hello.py" not in files
+
+
+async def test_a_comment_added_while_the_builder_works_reaches_it_before_it_finishes(
+    settings: Settings, db: Database, project_factory: Callable[..., Project]
+) -> None:
+    """A review posted mid-run reached nobody until a rework (Seedling and Kennel, 2026-12-08):
+    the builder now hears new comments as it ends its turn, once each, in the same session."""
+    from prat.domain import CommentAuthor
+
+    project = project_factory(project_toml=project_toml(test_code="import sys; sys.exit(0)"))
+    script = [
+        GREET,
+        {"op": "wait", "seconds": 2},
+        {"op": "finish"},
+        FIX,
+        {"op": "finish", "message": "done"},
+    ]
+    engine, runtime = make_engine(settings, db, script, race_builders=1)
+    card_id = add_card(db, project)
+    with db.session() as session:  # a comment from before the run is in the brief, not repeated
+        store.add_comment(
+            session, store.get_card(session, card_id), "old note", author=CommentAuthor.HUMAN
+        )
+    task = asyncio.create_task(engine.run_card(card_id))
+    for _ in range(200):
+        if engine.is_active(card_id):
+            break
+        await asyncio.sleep(0.02)
+    await asyncio.sleep(0.5)
+    with db.session() as session:
+        card = store.get_card(session, card_id)
+        added = store.add_comment(
+            session, card, "Add ok.txt, please.", author=CommentAuthor.HUMAN
+        ).id
+    result = await task
+    await engine.checkouts_set_up()
+    assert result.card_status is CardStatus.REVIEW, result.reason
+    run, journal = events(db, card_id)
+    assert len(runtime.sessions) == 1
+    delivered = [e.data["ids"] for e in journal if e.kind == "execute.comments_delivered"]
+    assert delivered == [[added]]
+    assert git(Path(project.agent_path), "show", f"{run.branch}:ok.txt") == "ok"
+
+
+async def test_with_no_new_comments_the_first_finish_ends_the_session(
+    settings: Settings, db: Database, project_factory: Callable[..., Project]
+) -> None:
+    project = project_factory(project_toml=project_toml(test_code="import sys; sys.exit(0)"))
+    engine, _ = make_engine(settings, db, [GREET, {"op": "finish"}], race_builders=1)
+    card_id = add_card(db, project)
+    result = await engine.run_card(card_id)
+    assert result.card_status is CardStatus.REVIEW, result.reason
+    assert not [e for e in events(db, card_id)[1] if e.kind == "execute.comments_delivered"]

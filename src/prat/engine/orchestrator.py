@@ -40,7 +40,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 
 from prat import coach, design, governor, memory, onboard, packs, paths, store, swarm
@@ -48,6 +48,7 @@ from prat import standards as standard_sets
 from prat.changes import classify_diff
 from prat.config import Settings
 from prat.db import Card, Database, Project, Run, RunStep, as_utc
+from prat.db.models import Comment
 from prat.dolt import versioning
 from prat.domain import (
     STEP_ORDER,
@@ -2254,6 +2255,54 @@ class Engine:
         ctx.journal.append("verify.speculative_kept", {"tree": tree})
         return gates
 
+    def _finish_hook(
+        self, ctx: _Ctx, active: _Active, worktree: Path
+    ) -> Callable[[], Awaitable[str | None]]:
+        """What a builder hears as it ends its turn: first any comments a person or the
+        supervisor added to the card while it worked, then PRAT's finish checks. A running
+        builder saw only the comments that were there when its run began, so a review posted
+        mid-run reached nobody until a rework (Seedling and Kennel, 2026-12-08: the reviewer
+        passed the work and the supervisor had to send it back for points already on the card)."""
+        gates = self._finish_check(ctx, active, worktree)
+        with self.db.session() as session:
+            last = session.scalar(
+                select(func.max(Comment.id)).where(Comment.card_id == ctx.card_id)
+            )
+        seen = [int(last or 0)]
+
+        async def hook() -> str | None:
+            said = await asyncio.to_thread(self._comments_since, ctx, seen)
+            if said:
+                return said
+            return await gates() if gates is not None else None
+
+        return hook
+
+    def _comments_since(self, ctx: _Ctx, seen: list[int]) -> str | None:
+        """Comments people (and the supervisor, who writes as a person) added to the card after
+        ``seen[0]``, once each, as feedback for the builder; None when there are none."""
+        with self.db.session() as session:
+            rows = list(
+                session.scalars(
+                    select(Comment)
+                    .where(
+                        Comment.card_id == ctx.card_id,
+                        Comment.id > seen[0],
+                        Comment.author == CommentAuthor.HUMAN,
+                    )
+                    .order_by(Comment.id)
+                )
+            )
+        if not rows:
+            return None
+        seen[0] = rows[-1].id
+        ctx.journal.append("execute.comments_delivered", {"ids": [c.id for c in rows]})
+        notes = "\n\n".join(f"- {c.body.strip()}" for c in rows)
+        return (
+            "Before you finish: these comments were added to your card while you worked. "
+            "Address each one in the work (or say plainly why not), then finish again.\n\n" + notes
+        )
+
     def _finish_check(
         self, ctx: _Ctx, active: _Active, worktree: Path
     ) -> Callable[[], Awaitable[str | None]] | None:
@@ -2815,7 +2864,7 @@ class Engine:
                 helpers={},
                 prat_tools=(),
                 metadata={**task.metadata, "role": name},
-                finish_check=self._finish_check(ctx, active, path),
+                finish_check=self._finish_hook(ctx, active, path),
             )
             rivals.append(
                 Rival(
@@ -3459,7 +3508,7 @@ class Engine:
             thinking=bool(
                 crew_session and crew_session.thinking and self.settings.builder_thinking
             ),
-            finish_check=self._finish_check(ctx, active, ctx.worktree_path),
+            finish_check=self._finish_hook(ctx, active, ctx.worktree_path),
             # Every gate may take its whole time limit.
             finish_check_timeout=120.0
             + max(1, len(ctx.project_spec.verify.gates))
