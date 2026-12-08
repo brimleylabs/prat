@@ -698,6 +698,10 @@ class Engine:
             self._journal_for(run_id).append("run.resumed", {"owner": self.owner})
             return await self._drive(run_id, card_id)
 
+    def sweep_sandboxes(self) -> None:
+        """At startup: remove sandboxes left by runs that ended without cleaning up."""
+        self._sweep_sandboxes()
+
     def _sweep_sandboxes(self, skip: int | None = None) -> None:
         """Remove sandboxes left by runs that ended without cleaning up (in the background).
         Which cards run is read again before each removal; ``skip`` (the card whose run just
@@ -705,11 +709,17 @@ class Engine:
         if self.settings.sandbox != "docker":
             return
 
+        def running() -> frozenset[int]:
+            # From the database too: runs may belong to another engine in another process.
+            with self.db.session() as session:
+                ids = session.scalars(select(Run.card_id).where(Run.status == RunStatus.RUNNING))
+                return frozenset(self._active) | frozenset(ids)
+
         def sweep() -> None:
             try:
                 removed = sandbox_sweep(
                     self.settings.docker_path,
-                    lambda: frozenset(self._active),
+                    running,
                     skip=() if skip is None else (skip,),
                 )
             except Exception:
@@ -722,7 +732,6 @@ class Engine:
 
     def recover(self) -> list[int]:
         """Mark runs abandoned by a dead process as interrupted. Returns their ids."""
-        self._sweep_sandboxes()
         recovered: list[int] = []
         with self.db.session() as session:
             runs = session.scalars(select(Run).where(Run.status == RunStatus.RUNNING)).all()

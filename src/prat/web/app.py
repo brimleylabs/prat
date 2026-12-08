@@ -295,6 +295,7 @@ def create_app(
         recovered = engine.recover()
         if recovered:
             log.warning("runs interrupted by an earlier stop: %s", recovered)
+        engine.sweep_sandboxes()
         # Runs a restart (or a crash) interrupted carry on, and cards that were queued queue again.
         picked = engine.resume_after_restart(recovered)
         if picked:
