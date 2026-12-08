@@ -286,3 +286,14 @@ def test_only_setup_runs_when_it_is_the_only_gate(tmp_path: Path) -> None:
     commit = _repo(tmp_path)
     spec = _clean_spec("pass", gates=["setup"])
     assert [r.name for r in run_gates_clean(spec, tmp_path, commit, tmp_path / "logs")] == ["setup"]
+
+
+def test_a_clean_checkout_keeps_php_vendor(tmp_path: Path) -> None:
+    from prat.verification import run_gates_clean
+
+    commit = _repo(tmp_path)
+    (tmp_path / "vendor").mkdir()
+    (tmp_path / "vendor" / "autoload.php").write_text("<?php")
+    code = "import pathlib, sys; sys.exit(0 if pathlib.Path('vendor/autoload.php').exists() else 6)"
+    results = run_gates_clean(_clean_spec(code), tmp_path, commit, tmp_path / "logs")
+    assert all(r.passed for r in results), results[-1].output_tail

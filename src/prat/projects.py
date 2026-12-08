@@ -170,9 +170,12 @@ class Verify(BaseModel):
     # Run the gates (all but "setup") again on a clean checkout of the commit, the way CI
     # runs them. Unset follows the installation's clean_checks setting.
     clean: bool | None = None
-    # Folders an installed toolchain lives in, kept (linked) in the clean checkout: what a CI
-    # job installs before its tests, never what setup generates (databases, data folders).
-    clean_keep: list[str] = Field(default_factory=lambda: [".venv", "venv", "node_modules"])
+    # Folders an installed toolchain lives in (Python, Node, PHP Composer), kept (linked) in the
+    # clean checkout: what a CI job installs before its tests, never what setup generates
+    # (databases, data folders).
+    clean_keep: list[str] = Field(
+        default_factory=lambda: [".venv", "venv", "node_modules", "vendor"]
+    )
 
 
 class ChangeRule(BaseModel):
