@@ -187,10 +187,18 @@ _CARD_PREFIX = re.compile(r"^prat-.+-card-(\d+)(?:-[a-z0-9.-]+)?$")
 KEPT_SANDBOX_IDS = frozenset({2**31 - 1})
 
 
-def sweep(docker: str, active: Collection[int]) -> list[str]:
+def sweep(
+    docker: str, active: Collection[int] | Callable[[], Collection[int]], skip: Collection[int] = ()
+) -> list[str]:
     """Remove the containers and network of every card sandbox whose card is not running:
     what a run left behind when it ended without cleaning up. Docker gives a machine about 30
-    networks, so leftovers soon make every new sandbox fail. Returns the prefixes removed."""
+    networks, so leftovers soon make every new sandbox fail. Returns the prefixes removed.
+
+    ``active`` may be a callable, asked again right before each removal: a card can start a new
+    run while the sweep works (a card sent back), and its fresh sandbox must never be taken.
+    ``skip``: cards to leave alone this time (the card whose run just ended: it may run again
+    at once; a later sweep takes its leftovers)."""
+    current = active if callable(active) else (lambda: active)
     try:
         labels = _docker(docker, "ps", "-a", "--format", '{{.Label "prat.sandbox"}}').split()
         networks = _docker(docker, "network", "ls", "--format", "{{.Name}}").split()
@@ -205,7 +213,7 @@ def sweep(docker: str, active: Collection[int]) -> list[str]:
         if match is None:
             continue
         card_id = int(match.group(1))
-        if card_id in active or card_id in KEPT_SANDBOX_IDS:
+        if card_id in skip or card_id in KEPT_SANDBOX_IDS or card_id in current():
             continue
         with contextlib.suppress(SandboxError, OSError, subprocess.SubprocessError):
             ids = _docker(docker, "ps", "-aq", "--filter", f"label=prat.sandbox={prefix}").split()

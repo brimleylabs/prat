@@ -691,15 +691,20 @@ class Engine:
             self._journal_for(run_id).append("run.resumed", {"owner": self.owner})
             return await self._drive(run_id, card_id)
 
-    def _sweep_sandboxes(self) -> None:
-        """Remove sandboxes left by runs that ended without cleaning up (in the background)."""
+    def _sweep_sandboxes(self, skip: int | None = None) -> None:
+        """Remove sandboxes left by runs that ended without cleaning up (in the background).
+        Which cards run is read again before each removal; ``skip`` (the card whose run just
+        ended, which may start again at once) is left for a later sweep."""
         if self.settings.sandbox != "docker":
             return
-        active = frozenset(self._active)
 
         def sweep() -> None:
             try:
-                removed = sandbox_sweep(self.settings.docker_path, active)
+                removed = sandbox_sweep(
+                    self.settings.docker_path,
+                    lambda: frozenset(self._active),
+                    skip=() if skip is None else (skip,),
+                )
             except Exception:
                 log.exception("sweeping leftover sandboxes failed")
                 return
@@ -1156,7 +1161,7 @@ class Engine:
             with contextlib.suppress(asyncio.CancelledError):
                 await heartbeat
             self._active.pop(card_id, None)
-            self._sweep_sandboxes()
+            self._sweep_sandboxes(skip=card_id)
             telemetry = self._telemetry.pop(run_id, None)
             if telemetry is not None and telemetry.flush():
                 self._update_run(run_id, usage=telemetry.usage(), live=dict(telemetry.live))

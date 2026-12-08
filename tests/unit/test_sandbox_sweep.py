@@ -39,3 +39,20 @@ def test_sweep_removes_leftovers_but_not_running_or_kept_sandboxes(tmp_path: Pat
 
 def test_sweep_does_nothing_when_docker_fails(tmp_path: Path) -> None:
     assert sweep(str(tmp_path / "missing-docker"), active=set()) == []
+
+
+def test_sweep_asks_again_before_each_removal_and_skips_the_card_just_ended(tmp_path: Path) -> None:
+    docker, calls = fake_docker(
+        tmp_path,
+        ["prat-a-card-1", "prat-a-card-2", "prat-a-card-3"],
+        ["prat-a-card-1-net", "prat-a-card-2-net", "prat-a-card-3-net"],
+    )
+    running: set[int] = set()
+
+    def active() -> set[int]:
+        running.add(3)  # card 3 starts a new run while the sweep works
+        return running
+
+    assert sweep(docker, active, skip=(2,)) == ["prat-a-card-1"]
+    assert "card-2-net" not in calls.read_text().split("network ls")[-1]
+    assert "card-3-net" not in calls.read_text().split("network ls")[-1]
