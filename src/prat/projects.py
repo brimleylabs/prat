@@ -167,6 +167,12 @@ class Verify(BaseModel):
 
     gates: list[GateName] = Field(default_factory=list)
     timeout_seconds: Annotated[float, Field(gt=0, le=24 * 3600)] = 900.0
+    # Run the gates (all but "setup") again on a clean checkout of the commit, the way CI
+    # runs them. Unset follows the installation's clean_checks setting.
+    clean: bool | None = None
+    # Folders an installed toolchain lives in, kept (linked) in the clean checkout: what a CI
+    # job installs before its tests, never what setup generates (databases, data folders).
+    clean_keep: list[str] = Field(default_factory=lambda: [".venv", "venv", "node_modules"])
 
 
 class ChangeRule(BaseModel):

@@ -218,3 +218,71 @@ def test_other_shell_syntax_is_refused_with_what_to_do(tmp_path: Path) -> None:
     assert (
         make_spec(tmp_path, {"test": "pytest -q -k 'a and b'"}, ["test"]) is not None
     )  # quoted text is fine
+
+
+def _repo(path: Path) -> str:
+    import subprocess
+
+    def git(*args: str) -> str:
+        return subprocess.run(
+            ["git", "-C", str(path), *args], capture_output=True, text=True, check=True
+        ).stdout.strip()
+
+    git("init", "-q")
+    git("config", "user.email", "t@example.com")
+    git("config", "user.name", "t")
+    (path / "app.txt").write_text("app\n")
+    git("add", "app.txt")
+    git("commit", "-qm", "first")
+    return git("rev-parse", "HEAD")
+
+
+def _clean_spec(test_code: str, **verify: object) -> ProjectSpec:
+    return ProjectSpec.model_validate(
+        {
+            "name": "acme-api",
+            "commands": {
+                "setup": [PY, "-c", "print('setup')"],
+                "test": [PY, "-c", test_code],
+            },
+            "verify": {"gates": ["setup", "test"], "timeout_seconds": 30, **verify},
+        }
+    )
+
+
+def test_a_clean_checkout_misses_what_only_setup_or_the_worktree_made(tmp_path: Path) -> None:
+    from prat.verification import CLEAN_DIR, run_clean_gates
+
+    commit = _repo(tmp_path)
+    (tmp_path / "data").mkdir()  # made by setup, not in git
+    (tmp_path / "data" / "db").write_text("x")
+    needs_data = "import pathlib, sys; sys.exit(0 if pathlib.Path('data/db').exists() else 4)"
+    assert all(r.passed for r in run_gates(_clean_spec(needs_data), tmp_path, tmp_path / "l"))
+    clean = run_clean_gates(_clean_spec(needs_data), tmp_path, commit, tmp_path / "logs")
+    assert clean is not None and clean.name == "clean" and not clean.passed
+    assert clean.exit_code == 4
+    assert "clean checkout" in clean.output_tail
+    assert not (tmp_path / CLEAN_DIR).exists()
+
+
+def test_a_clean_checkout_has_the_committed_files_and_the_kept_tools(tmp_path: Path) -> None:
+    from prat.verification import run_clean_gates
+
+    commit = _repo(tmp_path)
+    (tmp_path / ".venv").mkdir()
+    (tmp_path / ".venv" / "tool").write_text("t")
+    code = (
+        "import pathlib, sys; "
+        "sys.exit(0 if pathlib.Path('app.txt').exists() and pathlib.Path('.venv/tool').exists()"
+        " else 5)"
+    )
+    clean = run_clean_gates(_clean_spec(code), tmp_path, commit, tmp_path / "logs")
+    assert clean is not None and clean.passed, clean.output_tail
+
+
+def test_no_clean_check_when_only_setup_is_a_gate(tmp_path: Path) -> None:
+    from prat.verification import run_clean_gates
+
+    commit = _repo(tmp_path)
+    spec = _clean_spec("pass", gates=["setup"])
+    assert run_clean_gates(spec, tmp_path, commit, tmp_path / "logs") is None

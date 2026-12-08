@@ -12,9 +12,11 @@
 
 from __future__ import annotations
 
+import io
 import os
 import shutil
 import subprocess
+import tarfile
 import threading
 import time
 import uuid
@@ -227,6 +229,114 @@ def run_gates(
         if not result.passed:
             break
     return results
+
+
+CLEAN_DIR = ".prat-clean"
+CLEAN_GATE = "clean"
+CLEAN_HINT = (
+    "The gates pass in the worktree but `{gate}` fails on a clean checkout of the commit: only "
+    "the files in git, with the installed tools but nothing the setup step made, which is how "
+    "a CI job (and the deploy) runs it. Commit every file the code needs, and make the tests "
+    "create what they use (a temporary database or folder) instead of relying on setup.\n\n"
+)
+
+
+def clean_copy(worktree: Path, commit: str, keep: Sequence[str]) -> Path:
+    """The committed tree of ``commit`` in ``<worktree>/.prat-clean``, with the folders in
+    ``keep`` (installed tools) linked from the worktree. Inside the worktree, so a sandbox
+    that mounts only the worktree sees it at the same path."""
+    dest = worktree / CLEAN_DIR
+    if dest.exists() or dest.is_symlink():
+        shutil.rmtree(dest, ignore_errors=True)
+    dest.mkdir()
+    archive = subprocess.run(
+        ["git", "-C", str(worktree), "archive", "--format=tar", commit],
+        capture_output=True,
+        check=True,
+    ).stdout
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        tar.extractall(dest, filter="data")
+    for name in keep:
+        source = worktree / name
+        target = dest / name
+        if "/" in name.strip("/") or name in ("", ".", ".."):
+            continue
+        if source.exists() and not target.exists():
+            target.symlink_to(source, target_is_directory=source.is_dir())
+    return dest
+
+
+def run_clean_gates(
+    spec: ProjectSpec,
+    worktree: Path,
+    commit: str,
+    log_dir: Path,
+    *,
+    stop: threading.Event | None = None,
+    timeout: float | None = None,
+    env: Mapping[str, str] | None = None,
+    sandbox: Sandbox | None = None,
+) -> GateResult | None:
+    """The gates other than setup, run on a clean checkout of ``commit`` (``clean_copy``).
+    One result named ``clean``; ``None`` when there is nothing to run."""
+    names = [name for name in spec.verify.gates if name != "setup"]
+    if not names:
+        return None
+    started = time.monotonic()
+    try:
+        dest = clean_copy(worktree, commit, spec.verify.clean_keep)
+    except (subprocess.CalledProcessError, OSError, tarfile.TarError) as exc:
+        detail = (
+            exc.stderr.decode(errors="replace")
+            if isinstance(exc, subprocess.CalledProcessError)
+            else str(exc)
+        )
+        return GateResult(
+            CLEAN_GATE, "", None, False, False, False, 0.0, f"clean checkout: {detail}"[:2000], ""
+        )
+    try:
+        results = run_gates(
+            spec,
+            dest,
+            log_dir / "clean",
+            names=names,
+            stop=stop,
+            timeout=timeout,
+            env=env,
+            sandbox=sandbox,
+        )
+    finally:
+        shutil.rmtree(dest, ignore_errors=True)
+    duration = round(time.monotonic() - started, 3)
+    failed = next((r for r in results if not r.passed), None)
+    if failed is None:
+        return GateResult(
+            CLEAN_GATE,
+            " && ".join(r.command for r in results),
+            0,
+            True,
+            False,
+            False,
+            duration,
+            "",
+            "",
+        )
+    tail = (
+        failed.output_tail
+        if failed.cancelled
+        else CLEAN_HINT.format(gate=failed.name) + failed.output_tail
+    )
+    return GateResult(
+        CLEAN_GATE,
+        failed.command,
+        failed.exit_code,
+        False,
+        failed.timed_out,
+        failed.cancelled,
+        duration,
+        tail,
+        failed.log_path,
+    )
 
 
 def empty_diff_finding(stats: DiffStats) -> Finding | None:

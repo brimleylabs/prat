@@ -151,10 +151,12 @@ from prat.setup_agent import (
     switch_to_fallback,
 )
 from prat.verification import (
+    CLEAN_DIR,
     GateResult,
     check_diff,
     empty_diff_finding,
     gate_environment,
+    run_clean_gates,
     run_gates,
 )
 from prat.workspace import DatabaseMergeConflict, DoltBranchProvider, WorkspaceError
@@ -3896,6 +3898,26 @@ class Engine:
                 leftover = await asyncio.to_thread(leftover_gate, worktree)
                 if leftover is not None:
                     gates = [*gates, leftover]
+            clean_on = gate_spec.verify.clean
+            if clean_on is None:
+                clean_on = self.settings.clean_checks
+            if clean_on and not ctx.is_setup and gates and all(g.passed for g in gates):
+                await asyncio.to_thread(_keep_out_of_git, worktree, f"{CLEAN_DIR}/")
+                clean = await asyncio.to_thread(
+                    functools.partial(
+                        run_clean_gates,
+                        gate_spec,
+                        worktree,
+                        stats.head,
+                        ctx.run_dir,
+                        stop=active.stop,
+                        timeout=timeout,
+                        env=gate_env or None,
+                        sandbox=sandbox,
+                    )
+                )
+                if clean is not None:
+                    gates = [*gates, clean]
             if sandbox is not None:
                 await asyncio.to_thread(sandbox.cleanup)
                 problem = await asyncio.to_thread(sandbox.tampered)

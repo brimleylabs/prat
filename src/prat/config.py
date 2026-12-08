@@ -200,6 +200,10 @@ class Settings(BaseSettings):
     max_autonomy: Autonomy = Autonomy.MEDIUM
     default_budget_usd: float = Field(default=5.0, gt=0)
     gate_timeout_seconds: float = Field(default=900.0, gt=0)
+    # Verify also runs the gates (all but "setup") on a clean checkout of the commit: only the
+    # files in git, nothing a setup step made, the way a CI job sees the code. A project's
+    # [verify] clean overrides this.
+    clean_checks: bool = False
     journal_payload_limit: int = Field(default=4000, ge=200)
     # A run whose heartbeat is older than this is considered abandoned.
     stale_run_seconds: float = Field(default=60.0, ge=0)
@@ -438,6 +442,8 @@ max_concurrent_per_project = 1
 max_autonomy = "medium"
 default_budget_usd = 5.0
 gate_timeout_seconds = 900
+# Also run the gates on a clean checkout (committed files only, no setup), as CI does.
+# clean_checks = false
 
 # Claude runtime authentication: "api_key" (default; reads ANTHROPIC_API_KEY) or
 # "claude_login" (personal use only: your own Claude Code login on your own
