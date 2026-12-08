@@ -25,7 +25,7 @@ import secrets
 import shlex
 import subprocess
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -627,7 +627,9 @@ def architecture_markdown(proposal: Proposal) -> str:
     if p.get("open_questions"):
         out += ["", "## Open questions", ""]
         out += [
-            f"- {q['question']} (assumed meanwhile: {q['assumption']})" for q in p["open_questions"]
+            f"- {q['question']} (decided on approval unless the poster said otherwise: "
+            f"{q['assumption']})"
+            for q in p["open_questions"]
         ]
     out += ["", "## Milestones", ""]
     for i, m in enumerate(p.get("milestones", [])):
@@ -690,6 +692,28 @@ def plain_text(proposal: Proposal) -> str:
             f"- {q['question']} Assumed meanwhile: {q['assumption']}" for q in p["open_questions"]
         ]
     return "\n".join(out)
+
+
+def decisions_text(plan: Mapping[str, Any]) -> str:
+    """The plan's open questions as decisions: the poster approved the plan with these answers,
+    so the builder treats them as requirements, not as guesses to revisit."""
+    rows = [q for q in plan.get("open_questions") or [] if q.get("assumption")]
+    if not rows:
+        return ""
+    lines = [f"- {q['question']} Decided: {q['assumption']}" for q in rows]
+    return (
+        "\n\n## Decided when the plan was approved\n\nThe poster approved the plan with these "
+        "answers. Build them as requirements; each is also an acceptance criterion.\n"
+        + "\n".join(lines)
+    )
+
+
+def decision_criteria(plan: Mapping[str, Any]) -> list[str]:
+    return [
+        f"Approved decision built: {q['assumption']}"
+        for q in plan.get("open_questions") or []
+        if q.get("assumption")
+    ]
 
 
 def readme_markdown(proposal: Proposal) -> str:
@@ -884,9 +908,16 @@ def single_card(
     ) + SINGLE_GOAL.format(total=len(milestones), milestones=listing)
     if direction:
         goal += f"\n\nFollow the design direction throughout ({direction})."
+    goal += decisions_text(plan)
     goal += request_text(proposal)
     criteria = "\n".join(
-        x for x in [*(m["acceptance_criteria"] for m in milestones), SETUP_CRITERIA] if x
+        x
+        for x in [
+            *(m["acceptance_criteria"] for m in milestones),
+            *decision_criteria(plan),
+            SETUP_CRITERIA,
+        ]
+        if x
     )
     card = store.add_card(
         session,
