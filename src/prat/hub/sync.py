@@ -20,7 +20,7 @@ from typing import Any
 from sqlalchemy import select
 
 from prat import store
-from prat.config import HubLink, Settings
+from prat.config import HubLink, Settings, load_settings
 from prat.db import Database
 from prat.db.models import Event, HubCard
 from prat.domain import CardStatus, StepName
@@ -123,6 +123,46 @@ def job_state(settings: Settings) -> tuple[bool, str]:
     if not hub.link:
         return False, "not running: no [[hub.link]] project is listed"
     return True, f"runs every {hub.sync_seconds:g} seconds"
+
+
+_links_seen: dict[str, float] = {}
+
+
+def refresh_links(settings: Settings) -> bool:
+    """Take in ``[[hub.link]]`` changes made since the server started (``prat hub link`` and
+    ``unlink`` edit config.toml), so a project linked while cards run is synced without a
+    restart (Hearth, 2026-12-08, waited for an idle restart behind another build). Only an edit
+    of config.toml counts: the first pass notes the file's time, a later pass that sees it change
+    reads the links again and replaces the list in place, so everything holding these settings
+    sees them. A file that cannot be read keeps the links as they are. Returns whether they
+    changed."""
+    path = settings.home / "config.toml"
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return False
+    key = str(path)
+    seen = _links_seen.setdefault(key, mtime)
+    if mtime == seen:
+        return False
+    _links_seen[key] = mtime
+    try:
+        fresh = load_settings(settings.home).hub.link
+    except Exception as exc:
+        log.warning("hub sync: config.toml could not be read again, links unchanged: %s", exc)
+        return False
+    if [link.model_dump() for link in fresh] == [link.model_dump() for link in settings.hub.link]:
+        return False
+    before = {link.project for link in settings.hub.link}
+    settings.hub.link[:] = fresh
+    after = {link.project for link in fresh}
+    log.info(
+        "hub sync: links now %s (added %s, removed %s)",
+        sorted(after),
+        sorted(after - before),
+        sorted(before - after),
+    )
+    return True
 
 
 def make_client(settings: Settings) -> HubClient:
@@ -474,6 +514,7 @@ async def watch(
     """
     every = settings.hub.sync_seconds or 60.0
     while not stop.is_set():
+        refresh_links(settings)
         try:
             client = client_factory(settings)
             try:

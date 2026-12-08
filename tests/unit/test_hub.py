@@ -99,6 +99,7 @@ def hub() -> FakeHub:
 @pytest.fixture(autouse=True)
 def _fresh_sync_timers() -> None:
     sync._held_tried.clear()
+    sync._links_seen.clear()
     sync._refused.clear()
 
 
@@ -839,3 +840,53 @@ async def test_a_card_held_elsewhere_is_tried_again_later_and_picked_up(
     assert report.claimed == 1 and report.heartbeats == 1
     with db.session() as session:
         assert session.scalars(select(HubCard)).one().state == sync.LINKED
+
+
+def _touch_later(path: Path) -> None:
+    """Move the file's time on, so a change in the same second still counts as an edit."""
+    stamp = path.stat().st_mtime + 2
+    os.utime(path, (stamp, stamp))
+
+
+def test_settings_made_in_memory_are_not_overwritten_while_the_file_is_unchanged(
+    linked: Settings,
+) -> None:
+    assert sync.refresh_links(linked) is False
+    assert sync.refresh_links(linked) is False and len(linked.hub.link) == 1
+
+
+def test_a_link_added_while_the_server_runs_is_taken_in_without_a_restart(tmp_path: Path) -> None:
+    """A new app set up while another card was building waited up to 30 minutes for an idle
+    restart before its link counted (Hearth, 2026-12-08). Each sync pass reads the links again,
+    in place, so every holder of the settings sees them."""
+    home = tmp_path / "home"
+    home.mkdir()
+    config = home / "config.toml"
+    config.write_text("[hub]\nenabled = false\n", encoding="utf-8")
+    links.add_link(config, HubLink(project="kennel", workspace="w", hub_project="kennel"))
+    running = load_settings(home)
+    held = running.hub.link  # what the engine and the sync loop already hold
+    assert sync.refresh_links(running) is False
+    links.add_link(
+        config, HubLink(project="hearth", workspace="w", hub_project="hearth", auto_ready=True)
+    )
+    assert sync.refresh_links(running) is True
+    assert [k.project for k in held] == ["kennel", "hearth"] and held is running.hub.link
+    assert sync.link_for_local(running, "hearth") is not None
+    links.remove_link(config, "kennel")
+    _touch_later(config)
+    assert sync.refresh_links(running) is True and [k.project for k in held] == ["hearth"]
+
+
+def test_an_unreadable_config_keeps_the_links(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    config = home / "config.toml"
+    config.write_text("[hub]\nenabled = false\n", encoding="utf-8")
+    links.add_link(config, HubLink(project="kennel", workspace="w", hub_project="kennel"))
+    running = load_settings(home)
+    assert sync.refresh_links(running) is False
+    config.write_text("[hub\nbroken", encoding="utf-8")
+    _touch_later(config)
+    assert sync.refresh_links(running) is False
+    assert [k.project for k in running.hub.link] == ["kennel"]
