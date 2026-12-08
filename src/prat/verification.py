@@ -234,9 +234,9 @@ def run_gates(
 CLEAN_DIR = ".prat-clean"
 CLEAN_GATE = "clean"
 CLEAN_HINT = (
-    "The gates pass in the worktree but `{gate}` fails on a clean checkout of the commit: only "
-    "the files in git, with the installed tools but nothing the setup step made, which is how "
-    "a CI job (and the deploy) runs it. Commit every file the code needs, and make the tests "
+    "`{gate}` failed on a clean checkout of the commit (PRAT runs it there, as CI does): only "
+    "the files in git, with the installed tools but nothing the setup step made. Commit every "
+    "file the code needs, and make the tests "
     "create what they use (a temporary database or folder) instead of relying on setup.\n\n"
 )
 
@@ -266,9 +266,9 @@ def clean_copy(worktree: Path, commit: str, keep: Sequence[str]) -> Path:
     return dest
 
 
-def run_clean_gates(
+def run_gates_clean(
     spec: ProjectSpec,
-    worktree: Path,
+    cwd: Path,
     commit: str,
     log_dir: Path,
     *,
@@ -276,67 +276,36 @@ def run_clean_gates(
     timeout: float | None = None,
     env: Mapping[str, str] | None = None,
     sandbox: Sandbox | None = None,
-) -> GateResult | None:
-    """The gates other than setup, run on a clean checkout of ``commit`` (``clean_copy``).
-    One result named ``clean``; ``None`` when there is nothing to run."""
-    names = [name for name in spec.verify.gates if name != "setup"]
-    if not names:
-        return None
-    started = time.monotonic()
+) -> list[GateResult]:
+    """The gates the way CI runs them, each once: ``setup`` (when it is a gate) in ``cwd``, to
+    install the tools, and every other gate on a clean checkout of ``commit`` (``clean_copy``).
+    A gate that fails there says why it can pass in the worktree and still fail in CI."""
+    gates = list(spec.verify.gates)
+    first = [name for name in gates if name == "setup"]
+    rest = [name for name in gates if name != "setup"]
+    kwargs: dict[str, Any] = {"stop": stop, "timeout": timeout, "env": env, "sandbox": sandbox}
+    results = run_gates(spec, cwd, log_dir, names=first, **kwargs) if first else []
+    if not rest or (results and not all(r.passed for r in results)):
+        return results
     try:
-        dest = clean_copy(worktree, commit, spec.verify.clean_keep)
+        dest = clean_copy(cwd, commit, spec.verify.clean_keep)
     except (subprocess.CalledProcessError, OSError, tarfile.TarError) as exc:
-        detail = (
-            exc.stderr.decode(errors="replace")
-            if isinstance(exc, subprocess.CalledProcessError)
-            else str(exc)
-        )
-        return GateResult(
-            CLEAN_GATE, "", None, False, False, False, 0.0, f"clean checkout: {detail}"[:2000], ""
-        )
+        detail = str(exc)
+        if isinstance(exc, subprocess.CalledProcessError):
+            detail = exc.stderr.decode(errors="replace")
+        problem = f"clean checkout: {detail}"[:2000]
+        return [*results, GateResult(CLEAN_GATE, "", None, False, False, False, 0.0, problem, "")]
     try:
-        results = run_gates(
-            spec,
-            dest,
-            log_dir / "clean",
-            names=names,
-            stop=stop,
-            timeout=timeout,
-            env=env,
-            sandbox=sandbox,
-        )
+        clean = run_gates(spec, dest, log_dir, names=rest, **kwargs)
     finally:
         shutil.rmtree(dest, ignore_errors=True)
-    duration = round(time.monotonic() - started, 3)
-    failed = next((r for r in results if not r.passed), None)
-    if failed is None:
-        return GateResult(
-            CLEAN_GATE,
-            " && ".join(r.command for r in results),
-            0,
-            True,
-            False,
-            False,
-            duration,
-            "",
-            "",
-        )
-    tail = (
-        failed.output_tail
-        if failed.cancelled
-        else CLEAN_HINT.format(gate=failed.name) + failed.output_tail
-    )
-    return GateResult(
-        CLEAN_GATE,
-        failed.command,
-        failed.exit_code,
-        False,
-        failed.timed_out,
-        failed.cancelled,
-        duration,
-        tail,
-        failed.log_path,
-    )
+    for index, result in enumerate(clean):
+        if not result.passed and not result.cancelled:
+            hint = CLEAN_HINT.format(gate=result.name)
+            clean[index] = GateResult(
+                **{**asdict(result), "output_tail": hint + result.output_tail}
+            )
+    return [*results, *clean]
 
 
 def empty_diff_finding(stats: DiffStats) -> Finding | None:

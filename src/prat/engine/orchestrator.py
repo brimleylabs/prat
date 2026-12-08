@@ -156,8 +156,8 @@ from prat.verification import (
     check_diff,
     empty_diff_finding,
     gate_environment,
-    run_clean_gates,
     run_gates,
+    run_gates_clean,
 )
 from prat.workspace import DatabaseMergeConflict, DoltBranchProvider, WorkspaceError
 from prat.workspace.dolt_branch import branch_name, providers_for
@@ -2209,6 +2209,22 @@ class Engine:
         active.gates[slot] = (tree, stop, task)
         ctx.journal.append("verify.speculative_started", {"tree": tree, "worktree": slot})
 
+    def _gate_runner(
+        self, spec: ProjectSpec, commit: str | None, is_setup: bool = False
+    ) -> Callable[..., list[GateResult]]:
+        """``run_gates``, or with clean checks on (the project's ``[verify] clean``, else the
+        installation's ``clean_checks``) a runner that runs every gate but setup on a clean
+        checkout of ``commit``: still each gate once."""
+        clean = spec.verify.clean if spec.verify.clean is not None else self.settings.clean_checks
+        if not clean or is_setup or commit is None:
+            return run_gates
+
+        def runner(spec: ProjectSpec, cwd: Path, log_dir: Path, **kwargs: Any) -> list[GateResult]:
+            _keep_out_of_git(cwd, f"{CLEAN_DIR}/")
+            return run_gates_clean(spec, cwd, commit, log_dir, **kwargs)
+
+        return runner
+
     async def _gates_on(
         self, ctx: _Ctx, tree: str, commit: str, stop: threading.Event
     ) -> list[GateResult]:
@@ -2225,7 +2241,7 @@ class Engine:
             env = _database_env(spec, ctx.card_id, self._environ(ctx.project_slug))
             return await asyncio.to_thread(
                 functools.partial(
-                    run_gates,
+                    self._gate_runner(spec, commit),
                     spec,
                     where,
                     logs,
@@ -2389,7 +2405,7 @@ class Engine:
                 running_gates = asyncio.ensure_future(
                     asyncio.to_thread(
                         functools.partial(
-                            run_gates,
+                            self._gate_runner(spec, commit),
                             spec,
                             worktree,
                             logs,
@@ -3863,7 +3879,7 @@ class Engine:
             elif not gates:
                 gates = await asyncio.to_thread(
                     functools.partial(
-                        run_gates,
+                        self._gate_runner(gate_spec, stats.head, ctx.is_setup),
                         gate_spec,
                         worktree,
                         ctx.run_dir,
@@ -3898,26 +3914,6 @@ class Engine:
                 leftover = await asyncio.to_thread(leftover_gate, worktree)
                 if leftover is not None:
                     gates = [*gates, leftover]
-            clean_on = gate_spec.verify.clean
-            if clean_on is None:
-                clean_on = self.settings.clean_checks
-            if clean_on and not ctx.is_setup and gates and all(g.passed for g in gates):
-                await asyncio.to_thread(_keep_out_of_git, worktree, f"{CLEAN_DIR}/")
-                clean = await asyncio.to_thread(
-                    functools.partial(
-                        run_clean_gates,
-                        gate_spec,
-                        worktree,
-                        stats.head,
-                        ctx.run_dir,
-                        stop=active.stop,
-                        timeout=timeout,
-                        env=gate_env or None,
-                        sandbox=sandbox,
-                    )
-                )
-                if clean is not None:
-                    gates = [*gates, clean]
             if sandbox is not None:
                 await asyncio.to_thread(sandbox.cleanup)
                 problem = await asyncio.to_thread(sandbox.tampered)

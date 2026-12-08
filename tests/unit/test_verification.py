@@ -251,22 +251,22 @@ def _clean_spec(test_code: str, **verify: object) -> ProjectSpec:
 
 
 def test_a_clean_checkout_misses_what_only_setup_or_the_worktree_made(tmp_path: Path) -> None:
-    from prat.verification import CLEAN_DIR, run_clean_gates
+    from prat.verification import CLEAN_DIR, run_gates_clean
 
     commit = _repo(tmp_path)
     (tmp_path / "data").mkdir()  # made by setup, not in git
     (tmp_path / "data" / "db").write_text("x")
     needs_data = "import pathlib, sys; sys.exit(0 if pathlib.Path('data/db').exists() else 4)"
     assert all(r.passed for r in run_gates(_clean_spec(needs_data), tmp_path, tmp_path / "l"))
-    clean = run_clean_gates(_clean_spec(needs_data), tmp_path, commit, tmp_path / "logs")
-    assert clean is not None and clean.name == "clean" and not clean.passed
-    assert clean.exit_code == 4
-    assert "clean checkout" in clean.output_tail
+    results = run_gates_clean(_clean_spec(needs_data), tmp_path, commit, tmp_path / "logs")
+    assert [r.name for r in results] == ["setup", "test"]
+    assert results[0].passed and not results[1].passed and results[1].exit_code == 4
+    assert "clean checkout" in results[1].output_tail
     assert not (tmp_path / CLEAN_DIR).exists()
 
 
 def test_a_clean_checkout_has_the_committed_files_and_the_kept_tools(tmp_path: Path) -> None:
-    from prat.verification import run_clean_gates
+    from prat.verification import run_gates_clean
 
     commit = _repo(tmp_path)
     (tmp_path / ".venv").mkdir()
@@ -276,13 +276,13 @@ def test_a_clean_checkout_has_the_committed_files_and_the_kept_tools(tmp_path: P
         "sys.exit(0 if pathlib.Path('app.txt').exists() and pathlib.Path('.venv/tool').exists()"
         " else 5)"
     )
-    clean = run_clean_gates(_clean_spec(code), tmp_path, commit, tmp_path / "logs")
-    assert clean is not None and clean.passed, clean.output_tail
+    results = run_gates_clean(_clean_spec(code), tmp_path, commit, tmp_path / "logs")
+    assert all(r.passed for r in results), results[-1].output_tail
 
 
-def test_no_clean_check_when_only_setup_is_a_gate(tmp_path: Path) -> None:
-    from prat.verification import run_clean_gates
+def test_only_setup_runs_when_it_is_the_only_gate(tmp_path: Path) -> None:
+    from prat.verification import run_gates_clean
 
     commit = _repo(tmp_path)
     spec = _clean_spec("pass", gates=["setup"])
-    assert run_clean_gates(spec, tmp_path, commit, tmp_path / "logs") is None
+    assert [r.name for r in run_gates_clean(spec, tmp_path, commit, tmp_path / "logs")] == ["setup"]
