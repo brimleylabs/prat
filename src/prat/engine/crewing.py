@@ -148,7 +148,7 @@ def prepare(
     databases: Mapping[str, str],
     start_job: Callable[[str], Awaitable[str]] | None = None,
     job_status: Callable[[int | None], Awaitable[str]] | None = None,
-    look_at_pages: Callable[[], Awaitable[str]] | None = None,
+    look_at_pages: Callable[[str], Awaitable[str]] | None = None,
     checkpoint: Callable[[str], Awaitable[str]] | None = None,
     ask: Callable[[str, str], Awaitable[str]] | None = None,
     continuity: str = "off",

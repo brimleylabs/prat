@@ -166,6 +166,11 @@ from prat.workspace.postgres_copy import is_doltgres
 
 log = logging.getLogger(__name__)
 
+# A page path a builder may add to its card's screen checks, and how many.
+SCREEN_PAGE_RE = re.compile(r"^/[A-Za-z0-9._~/?=&%-]{0,200}$")
+MAX_EXTRA_PAGES = 4
+MAX_SCREEN_PAGES = 16
+
 # Added to the builder's instructions when its shell commands run in the sandbox.
 SANDBOX_NOTE = """
 
@@ -476,6 +481,8 @@ class Engine:
         self._start_lock = asyncio.Lock()
         self._project_locks: dict[int, asyncio.Lock] = {}
         self._active: dict[int, _Active] = {}
+        # Pages a card's builder added to its screen checks (look_at_pages), by card.
+        self._extra_pages: dict[int, list[str]] = {}
         # Set by suspend(): a cancelled task is a restart, not a person cancelling.
         self._suspending = False
         self._tasks: dict[int, asyncio.Task[RunResult]] = {}
@@ -1873,8 +1880,17 @@ class Engine:
             async def job_status(run: int | None) -> str:
                 return await asyncio.to_thread(jobs.describe, self.db, ctx.card_id, run)
 
-            async def look_at_pages() -> str:
-                return await self._look_for_agent(ctx)
+            async def look_at_pages(pages: str = "") -> str:
+                added = self._add_screen_pages(ctx.card_id, pages) if pages else []
+                if added:
+                    ctx.journal.append("screens.pages_added", {"pages": added})
+                note = (
+                    f"Added for this card's screen checks: {', '.join(added)}. To keep them for "
+                    "later cards, say in your summary that [screens] pages should list them.\n"
+                    if added
+                    else ""
+                )
+                return note + await self._look_for_agent(ctx)
 
             async def checkpoint(phase: str) -> str:
                 try:
@@ -2526,6 +2542,30 @@ class Engine:
 
         return check
 
+    def _with_extra_pages(self, spec: ProjectSpec, card_id: int) -> ProjectSpec:
+        """``spec`` with the pages this card's builder added for screen checks (a page the card
+        makes, which the protected project file does not list yet)."""
+        extra = self._extra_pages.get(card_id)
+        if not extra or spec.screens is None:
+            return spec
+        pages = list(dict.fromkeys([*spec.screens.pages, *extra]))[:MAX_SCREEN_PAGES]
+        screens = spec.screens.model_copy(update={"pages": pages})
+        return spec.model_copy(update={"screens": screens})
+
+    def _add_screen_pages(self, card_id: int, raw: str) -> list[str]:
+        """Pages a builder asked to have checked, kept for the card: paths on the app, at most
+        a few. Returns the ones taken."""
+        taken = [
+            page.strip()
+            for page in raw.replace("\n", ",").split(",")
+            if SCREEN_PAGE_RE.match(page.strip())
+        ][:MAX_EXTRA_PAGES]
+        if taken:
+            kept = self._extra_pages.setdefault(card_id, [])
+            kept.extend(p for p in taken if p not in kept)
+            del kept[MAX_EXTRA_PAGES:]
+        return taken
+
     async def _look_for_agent(self, ctx: _Ctx) -> str:
         """Screenshots of the card's pages on its worktree as it is now (the project file there,
         so a card that adds [screens] can use it), copied to .prat-screens/ for the agent."""
@@ -2534,6 +2574,7 @@ class Engine:
             spec = await asyncio.to_thread(load_spec, worktree, default_name=ctx.project_slug)
         except Exception:
             spec = ctx.project_spec
+        spec = self._with_extra_pages(spec, ctx.card_id)
         wanted = spec.screens
         if wanted is None or not wanted.environment or not wanted.pages:
             return "The project file names no [screens] environment and pages to look at."
@@ -2573,7 +2614,7 @@ class Engine:
         """Open the card's pages on its own work (prat.engine.screencheck) and return what to
         tell the builder: the faults that were not there on the default branch. Pictures and a
         note for the reviewer are left in the run's folder either way."""
-        spec = ctx.project_spec
+        spec = self._with_extra_pages(ctx.project_spec, ctx.card_id)
         wanted = spec.screens
         if (
             not self.settings.screen_checks

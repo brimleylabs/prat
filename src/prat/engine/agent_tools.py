@@ -58,7 +58,7 @@ class ToolContext:
     start_job: Callable[[str], Awaitable[str]] | None = None
     job_status: Callable[[int | None], Awaitable[str]] | None = None
     # Screenshots of the project's pages on this worktree, as files the agent can open.
-    look_at_pages: Callable[[], Awaitable[str]] | None = None
+    look_at_pages: Callable[[str], Awaitable[str]] | None = None
     # Save the worktree to the card's branch (a checkpoint), returning a short note.
     checkpoint: Callable[[str], Awaitable[str]] | None = None
     # Ask whoever supervises the card (the PRAT Cloud supervisor, else a person) and wait for the
@@ -270,8 +270,9 @@ def build(ctx: ToolContext) -> tuple[PratTool, ...]:
     async def look_at_pages(args: Mapping[str, Any]) -> str:
         if ctx.look_at_pages is None:
             return "This project has no [screens] pages to look at."
-        ctx.record("screens.look", {})
-        return await ctx.look_at_pages()
+        pages = str(args.get("pages") or "")
+        ctx.record("screens.look", {"pages": pages} if pages else {})
+        return await ctx.look_at_pages(pages)
 
     feeling_args = {"feeling": str, "valence": float, "intensity": float}
     return (
@@ -376,8 +377,11 @@ def build(ctx: ToolContext) -> tuple[PratTool, ...]:
             "at 390, 768 and 1280 wide in a real browser, and save screenshots in "
             ".prat-screens/ in your worktree. Returns the picture paths and the layout faults "
             "found. Open the pictures with your file-reading tool and look at them: judge them "
-            "against the design direction and fix what does not look finished. Takes a minute.",
-            {},
+            "against the design direction and fix what does not look finished. Takes a minute. "
+            "`pages`: paths your card adds (for example /beds/1), comma-separated; they are "
+            "checked on this card from then on, including by PRAT's own screen check, without "
+            "changing the project file (which builders cannot edit).",
+            {"pages": str},
             look_at_pages,
         ),
         PratTool(
