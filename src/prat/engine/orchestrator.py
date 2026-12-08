@@ -137,6 +137,7 @@ from prat.runtime.base import PressureEvent
 from prat.runtime.loop import LoopDetector
 from prat.sandbox import Sandbox, SandboxError, environment_sandboxes
 from prat.sandbox import for_settings as sandbox_for
+from prat.sandbox import sweep as sandbox_sweep
 from prat.setup_agent import (
     DATABASE_VARIABLE,
     MYSQL_DATABASE_VARIABLE,
@@ -690,8 +691,26 @@ class Engine:
             self._journal_for(run_id).append("run.resumed", {"owner": self.owner})
             return await self._drive(run_id, card_id)
 
+    def _sweep_sandboxes(self) -> None:
+        """Remove sandboxes left by runs that ended without cleaning up (in the background)."""
+        if self.settings.sandbox != "docker":
+            return
+        active = frozenset(self._active)
+
+        def sweep() -> None:
+            try:
+                removed = sandbox_sweep(self.settings.docker_path, active)
+            except Exception:
+                log.exception("sweeping leftover sandboxes failed")
+                return
+            if removed:
+                log.info("removed leftover sandboxes: %s", ", ".join(removed))
+
+        threading.Thread(target=sweep, name="prat-sandbox-sweep", daemon=True).start()
+
     def recover(self) -> list[int]:
         """Mark runs abandoned by a dead process as interrupted. Returns their ids."""
+        self._sweep_sandboxes()
         recovered: list[int] = []
         with self.db.session() as session:
             runs = session.scalars(select(Run).where(Run.status == RunStatus.RUNNING)).all()
@@ -1137,6 +1156,7 @@ class Engine:
             with contextlib.suppress(asyncio.CancelledError):
                 await heartbeat
             self._active.pop(card_id, None)
+            self._sweep_sandboxes()
             telemetry = self._telemetry.pop(run_id, None)
             if telemetry is not None and telemetry.flush():
                 self._update_run(run_id, usage=telemetry.usage(), live=dict(telemetry.live))

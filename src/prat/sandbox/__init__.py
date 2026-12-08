@@ -29,7 +29,7 @@ import re
 import shlex
 import subprocess
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from importlib import resources
 from pathlib import Path
@@ -181,6 +181,43 @@ def environment_sandboxes(
     return factory
 
 
+# A card's sandbox prefix: prat-<project>-card-<id>, with a worktree suffix for racing builders.
+_CARD_PREFIX = re.compile(r"^prat-.+-card-(\d+)(?:-[a-z0-9.-]+)?$")
+# Sandboxes PRAT keeps on purpose across runs (long-lived dev copies), never swept.
+KEPT_SANDBOX_IDS = frozenset({2**31 - 1})
+
+
+def sweep(docker: str, active: Collection[int]) -> list[str]:
+    """Remove the containers and network of every card sandbox whose card is not running:
+    what a run left behind when it ended without cleaning up. Docker gives a machine about 30
+    networks, so leftovers soon make every new sandbox fail. Returns the prefixes removed."""
+    try:
+        labels = _docker(docker, "ps", "-a", "--format", '{{.Label "prat.sandbox"}}').split()
+        networks = _docker(docker, "network", "ls", "--format", "{{.Name}}").split()
+    except (SandboxError, OSError, subprocess.SubprocessError):
+        return []
+    prefixes = {label for label in labels if label} | {
+        name[: -len("-net")] for name in networks if name.endswith("-net")
+    }
+    removed: list[str] = []
+    for prefix in sorted(prefixes):
+        match = _CARD_PREFIX.match(prefix)
+        if match is None:
+            continue
+        card_id = int(match.group(1))
+        if card_id in active or card_id in KEPT_SANDBOX_IDS:
+            continue
+        with contextlib.suppress(SandboxError, OSError, subprocess.SubprocessError):
+            ids = _docker(docker, "ps", "-aq", "--filter", f"label=prat.sandbox={prefix}").split()
+            if ids:
+                _docker(docker, "rm", "-f", *ids)
+        if f"{prefix}-net" in networks:
+            with contextlib.suppress(SandboxError, OSError, subprocess.SubprocessError):
+                _docker(docker, "network", "rm", f"{prefix}-net")
+        removed.append(prefix)
+    return removed
+
+
 def _docker(docker: str, *args: str, timeout: float = DOCKER_TIMEOUT_SECONDS) -> str:
     result = subprocess.run(
         [docker, *args], capture_output=True, text=True, timeout=timeout, check=False
@@ -306,9 +343,12 @@ class Sandbox:
         self.home_dir.mkdir(parents=True, exist_ok=True)
         self.state_dir.chmod(0o700)
         if not self.network and (self.db_ports or self.egress):
-            with contextlib.suppress(SandboxError):
+            try:
                 _docker(self.docker, "network", "create", "--internal", "--label", self.label,
                         self.network_name)  # fmt: skip
+            except SandboxError as exc:
+                if "already exists" not in str(exc):
+                    raise
             for port in self.db_ports:
                 self._start_relay(port)
             if self.egress:

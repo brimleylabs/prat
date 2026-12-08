@@ -989,7 +989,20 @@ class ClaudeRuntime:
                     "permissionDecision": "allow",
                     "permissionDecisionReason": decision.reason,
                 }
-                rewritten = sandboxed_input(name, data.get("tool_input"), task.shell)
+                try:
+                    rewritten = sandboxed_input(name, data.get("tool_input"), task.shell)
+                except Exception as exc:
+                    # Fails closed, but says why: an unexplained hook error leaves the agent
+                    # (and whoever reads the journal) guessing.
+                    log.exception("the sandbox could not take a command")
+                    return {
+                        "hookSpecificOutput": {
+                            "hookEventName": "PreToolUse",
+                            "permissionDecision": "deny",
+                            "permissionDecisionReason": DENIAL_PREFIX
+                            + f"the sandbox cannot run commands right now: {exc}"[:500],
+                        }
+                    }
                 if rewritten is None:
                     rewritten = foreground_helper(name, data.get("tool_input"))
                 if rewritten is not None:
