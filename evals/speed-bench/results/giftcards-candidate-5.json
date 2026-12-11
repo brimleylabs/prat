@@ -1,0 +1,30 @@
+{
+  "mode": "single",
+  "final_status": "review",
+  "seconds": 60.5,
+  "cost_usd": 0.4115,
+  "runs": [
+    {
+      "run": 1,
+      "card": 1,
+      "title": "Gift cards",
+      "status": "succeeded",
+      "started": "2026-12-11T05:25:55.313142",
+      "finished": "2026-12-11T05:26:55.806743",
+      "cost_usd": 0.3455
+    }
+  ],
+  "hidden_check": {
+    "passed": true,
+    "ran": "Ran 13 tests in 0.000s",
+    "tail": [
+      ".............",
+      "----------------------------------------------------------------------",
+      "Ran 13 tests in 0.000s",
+      "",
+      "OK"
+    ]
+  },
+  "commit": "79fb09d480d64de4e4dce333f960f0a954d18acd",
+  "statuses": "#1 review"
+}

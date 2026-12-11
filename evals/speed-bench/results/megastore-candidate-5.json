@@ -1,0 +1,30 @@
+{
+  "mode": "single",
+  "final_status": "review",
+  "seconds": 143.9,
+  "cost_usd": 0.9834,
+  "runs": [
+    {
+      "run": 1,
+      "card": 1,
+      "title": "Megastore: loyalty, promotions, shipping rates, invoices, returns, search, subscriptions and bundles",
+      "status": "succeeded",
+      "started": "2026-12-11T05:29:50.608181",
+      "finished": "2026-12-11T05:32:14.451512",
+      "cost_usd": 0.8354
+    }
+  ],
+  "hidden_check": {
+    "passed": true,
+    "ran": "Ran 113 tests in 0.011s",
+    "tail": [
+      ".................................................................................................................",
+      "----------------------------------------------------------------------",
+      "Ran 113 tests in 0.011s",
+      "",
+      "OK"
+    ]
+  },
+  "commit": "39295397a1f778e3c5157a4563826c80f3f28b5e",
+  "statuses": "#1 review"
+}

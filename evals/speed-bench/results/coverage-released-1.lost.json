@@ -1,0 +1,9 @@
+{
+ "mode": "single",
+ "final_status": "no result (exit 1)",
+ "seconds": null,
+ "hidden_check": {
+  "passed": false
+ },
+ "lost": "git clone of coverage.py failed before the card started (fetch-pack: invalid index-pack output); outside the test, replaced once per the protocol"
+}

@@ -1,0 +1,31 @@
+{
+  "mode": "single",
+  "final_status": "review",
+  "seconds": 170.6,
+  "cost_usd": 0.7165,
+  "runs": [
+    {
+      "run": 1,
+      "card": 1,
+      "title": "Tell people when their coverage data is stale: fingerprint measured files and add coverage stale",
+      "status": "succeeded",
+      "started": "2026-12-11T05:06:41.291149",
+      "finished": "2026-12-11T05:09:31.853284",
+      "cost_usd": 0.6076
+    }
+  ],
+  "hidden_check": {
+    "passed": true,
+    "ran": "Ran 47 tests in 2.675s",
+    "tail": [
+      "313 passed, 2 skipped, 1 deselected, 1 warning in 1.49s",
+      "...............................................",
+      "----------------------------------------------------------------------",
+      "Ran 47 tests in 2.675s",
+      "",
+      "OK"
+    ]
+  },
+  "commit": "f89a833adc98139d7fd2d1aa52cc5cd45ba533ab",
+  "statuses": "#1 review"
+}
