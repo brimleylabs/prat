@@ -108,6 +108,9 @@ class AgentTask:
     finish_check: Callable[[], Awaitable[str | None]] | None = None
     # How long the runtime waits for ``finish_check`` (the checks can be the whole test suite).
     finish_check_timeout: float = 900.0
+    # A JSON schema the final answer must match. The Claude runtime asks the API for structured
+    # output, so the answer always parses; the JSON becomes the run's final text.
+    output_schema: Mapping[str, Any] | None = None
 
 
 class Outcome(StrEnum):

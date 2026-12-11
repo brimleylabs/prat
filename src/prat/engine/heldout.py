@@ -48,13 +48,22 @@ Rules:
 - The tests must fail on the code as it is now and pass once the card is done.
 - Keep it short: the few cases the card is really about, edges it names included.
 
-Your final answer is exactly one JSON object in a fenced json block:
+Your final answer is this JSON object:
 {"path": "path/of/the/new/test/file from the repository root",
  "content": "the whole file",
- "command": "the command that runs only this file, from the repository root"}
+ "command": "the command that runs only this file, from the repository root",
+ "why": ""}
 If the card cannot be tested this way (it is about looks, or documentation), answer with empty
-strings and a "why".
+strings and say why in "why".
 """
+
+# Sent with the request so the API returns an answer that always parses.
+HELDOUT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {k: {"type": "string"} for k in ("path", "content", "command", "why")},
+    "required": ["path", "content", "command", "why"],
+    "additionalProperties": False,
+}
 
 _JSON = re.compile(r"```(?:json)?\s*(\{.*\})\s*```", re.S)
 
@@ -140,6 +149,7 @@ async def write(
             budget=Budget(max_usd=budget_usd),
             model=model,
             metadata={"role": "researcher", "card_id": str(card_id)},
+            output_schema=HELDOUT_SCHEMA,
         ),
         on_event=on_event,
     )

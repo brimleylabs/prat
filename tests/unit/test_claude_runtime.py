@@ -413,3 +413,77 @@ def test_a_full_page_screenshot_fits_in_one_sdk_message(tmp_path: Path) -> None:
     assert options.max_buffer_size == MAX_MESSAGE_BYTES >= 32 * 1024 * 1024
     transport = SubprocessCLITransport(prompt="", options=options)
     assert transport._max_buffer_size == MAX_MESSAGE_BYTES  # the SDK uses it
+
+
+def test_an_output_schema_asks_for_structured_output(tmp_path: Path) -> None:
+    import dataclasses
+
+    from prat.engine.prompts import REVIEW_SCHEMA
+
+    plain = ClaudeRuntime().build_options(make_task(tmp_path))
+    assert getattr(plain, "output_format", None) in (None, {})
+    task = dataclasses.replace(make_task(tmp_path), output_schema=REVIEW_SCHEMA)
+    options = ClaudeRuntime().build_options(task)
+    assert options.output_format == {"type": "json_schema", "schema": REVIEW_SCHEMA}
+
+
+async def test_structured_output_becomes_the_final_text(tmp_path: Path) -> None:
+    answer = {
+        "verdict": "met",
+        "summary": "ok",
+        "criteria": [],
+        "fix_list": [],
+        "commands": [],
+        "confidence": 0.9,
+    }
+    factory = FakeFactory([init(), result("", structured=answer)])
+    events = await drain(ClaudeRuntime(client_factory=factory), make_task(tmp_path))
+    done = events[-1]
+    assert isinstance(done, DoneEvent) and done.outcome is Outcome.COMPLETED
+    assert json.loads(done.message) == answer
+
+
+def test_every_reviewer_sends_its_schema() -> None:
+    from prat.engine import heldout, security
+    from prat.engine.critic import parse_review
+
+    assert security.SECURITY_SCHEMA["properties"]["verdict"]["enum"] == ["pass", "concern"]
+    assert set(heldout.HELDOUT_SCHEMA["required"]) == {"path", "content", "command", "why"}
+    # A structured verdict (plain JSON, no fence) parses.
+    review = parse_review(
+        json.dumps(
+            {
+                "verdict": "not_met",
+                "summary": "s",
+                "criteria": [],
+                "fix_list": ["x"],
+                "commands": [],
+                "confidence": 0.5,
+            }
+        )
+    )
+    assert review.parsed and review.fix_list == ["x"]
+    assert (
+        security.parse_security('{"verdict": "pass", "summary": "fine", "findings": []}').verdict
+        == "pass"
+    )
+    assert (
+        heldout.parse('{"path": "t.py", "content": "c", "command": "pytest t.py", "why": ""}')[
+            "path"
+        ]
+        == "t.py"
+    )
+
+
+def test_structured_output_tool_is_allowed_only_for_schema_tasks(tmp_path: Path) -> None:
+    from prat.runtime.claude import STRUCTURED_OUTPUT_TOOL, judge
+
+    task = make_task(tmp_path)
+    denied = judge(task.policy, STRUCTURED_OUTPUT_TOOL, {}, task.allowed_tools)
+    allowed = judge(task.policy, STRUCTURED_OUTPUT_TOOL, {}, task.allowed_tools, structured=True)
+    assert not denied.allowed and allowed.allowed
+    # The flag opens that one tool only.
+    other = judge(
+        task.policy, "WebFetch", {"url": "https://x"}, task.allowed_tools, structured=True
+    )
+    assert not other.allowed

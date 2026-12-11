@@ -117,7 +117,8 @@ async def test_by_default_the_builder_plans_in_its_own_session(
 
     assert outcome.card_status is CardStatus.REVIEW
     assert scripts.of("planner") == []
-    assert "say your plan" in scripts.of("builder")[0].prompt
+    assert scripts.of("builder")[0].prompt.startswith("Implement the card")
+    assert "## Plan" not in scripts.of("builder")[0].prompt
     assert steps(last_run(db, card_id))["plan"] == "skipped"
 
 

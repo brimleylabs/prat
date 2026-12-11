@@ -20,7 +20,7 @@ from typing import Any
 from prat.domain import Autonomy, Verdict
 from prat.engine.instructions import load_repo_instructions
 from prat.engine.interfaces import CriterionFinding, ReviewRequest, ReviewResult
-from prat.engine.prompts import critic_system_prompt, critic_task_prompt
+from prat.engine.prompts import REVIEW_SCHEMA, critic_system_prompt, critic_task_prompt
 from prat.journal import read_journal
 from prat.policy import Policy
 from prat.runtime.base import READ_TOOLS, AgentRuntime, AgentTask, Budget, Outcome
@@ -245,6 +245,7 @@ class AgentReviewer:
             budget=Budget(max_usd=request.budget_usd),
             model=request.model,
             metadata={"role": "critic", "card_id": str(request.card_id)},
+            output_schema=REVIEW_SCHEMA,
         )
 
     async def review(self, request: ReviewRequest) -> ReviewResult:

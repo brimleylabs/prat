@@ -71,6 +71,7 @@ def result(
     is_error: bool = False,
     total: float | None = 0.002,
     errors: list[str] | None = None,
+    structured: Any = None,
 ) -> ResultMessage:
     return ResultMessage(
         subtype=subtype,
@@ -82,6 +83,7 @@ def result(
         total_cost_usd=total,
         result=text,
         errors=errors,
+        structured_output=structured,
     )
 
 

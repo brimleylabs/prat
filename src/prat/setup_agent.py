@@ -224,6 +224,7 @@ Situations you will meet, in any language, and how to resolve them:
   check that proves it, and name the ecosystem whose registry setup installs from. A build
   failure comes back as a gate with the build log's last lines: read them, fix the Dockerfile.
   Allowed bases are official distribution and language images; a FROM outside them is refused.
+  If no allowed base can provide it, finish with BLOCKED and name the exact runtime and version.
 - The network. Card commands may run in a sandbox that reaches only the package registries
   (through a proxy) and the card's databases (through relays named prat-db-<port>, or
   host.docker.internal for a running environment). Install with the language's own package
@@ -244,9 +245,6 @@ Situations you will meet, in any language, and how to resolve them:
 - Production layout that differs from this machine (several databases on separate servers in
   production, one server here): say so in the notes so no card relies on a join or a transaction
   across them.
-- A missing runtime or toolchain (a compiler, a language version) that cannot be installed into
-  the worktree: in the sandbox, name the container image the project needs ([sandbox] image);
-  otherwise finish with BLOCKED and the exact runtime and version.
 - A dependency release that breaks the app (a 500 on every request, an import error after a fresh
   install): find the release that changed, pin the last good version in the project's own
   dependency file with a comment saying why, and prove a fresh install works.

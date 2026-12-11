@@ -346,17 +346,27 @@ def sandboxed_input(
     return {**tool_input, "command": shell(command)}
 
 
+# The SDK's structured output arrives as a call to this tool: the model hands in its final answer.
+# It reads and writes nothing, so a task that asked for an output schema may always call it.
+STRUCTURED_OUTPUT_TOOL = "StructuredOutput"
+
+
 def judge(
     policy: Callable[[ToolCall], Decision],
     tool_name: str,
     tool_input: Any,
     enabled: frozenset[str] | None = None,
+    *,
+    structured: bool = False,
 ) -> Decision:
     """Decide a Claude Code tool call with PRAT's policy. Never raises.
 
     ``enabled`` is the task's PRAT tool set; a call to anything outside it is
-    denied even if the tool somehow reached the model.
+    denied even if the tool somehow reached the model. ``structured``: the task asked for
+    an output schema, so its answer tool is allowed.
     """
+    if structured and tool_name == STRUCTURED_OUTPUT_TOOL:
+        return Decision.allow()
     try:
         if enabled is not None:
             if tool_name.startswith(PRAT_TOOL_PREFIX):
@@ -420,6 +430,8 @@ def crew_options(task: AgentTask, enabled: Sequence[str]) -> dict[str, Any]:
     if task.thinking:
         # The model decides how much to think; PRAT keeps a summary of each thought.
         options["thinking"] = {"type": "adaptive", "display": "summarized"}
+    if task.output_schema:
+        options["output_format"] = {"type": "json_schema", "schema": dict(task.output_schema)}
     return options
 
 
@@ -901,6 +913,9 @@ class MessageMapper:
             )
         subtype = message.subtype or ""
         text = message.result or self.last_text
+        if message.structured_output is not None:
+            # Structured output: the schema-checked answer is the run's final text.
+            text = json.dumps(message.structured_output)
         if "budget" in subtype:
             events.append(DoneEvent(Outcome.BUDGET_EXCEEDED, "the session's budget was reached"))
         elif "max_turns" in subtype:
@@ -982,7 +997,13 @@ class ClaudeRuntime:
         ) -> HookJSONOutput:
             data = cast(Mapping[str, Any], input_data)
             name = str(data.get("tool_name") or "")
-            decision = judge(policy, name, data.get("tool_input"), task.allowed_tools)
+            decision = judge(
+                policy,
+                name,
+                data.get("tool_input"),
+                task.allowed_tools,
+                structured=task.output_schema is not None,
+            )
             if decision.allowed:
                 allowed: dict[str, Any] = {
                     "hookEventName": "PreToolUse",
