@@ -252,6 +252,8 @@ class Snapshot:
     epics: list[Any] = field(default_factory=list)  # prat.epics.EpicView
     usage: list[UsageRow] = field(default_factory=list)
     usage_by_role: dict[str, float] = field(default_factory=dict)
+    # Each role's share of input tokens read from the prompt cache (None when it had none).
+    cache_by_role: dict[str, float | None] = field(default_factory=dict)
     alerts: list[str] = field(default_factory=list)
     review_waits: list[float] = field(default_factory=list)  # hours each review card has waited
     ideas_waiting: list[str] = field(default_factory=list)  # titles of the crew's open ideas
@@ -355,7 +357,9 @@ class MissionData:
                 for p in projects
             ]
             pulse = self._pulse(session, project_ids if chosen else None, moment)
-            usage, by_role = self._usage(session, project_ids if chosen else None, moment)
+            usage, by_role, cache_by_role = self._usage(
+                session, project_ids if chosen else None, moment
+            )
             review_waits = [
                 max((moment - (views.utc(c.updated_at) or moment)).total_seconds() / 3600, 0.0)
                 for c in cards
@@ -366,6 +370,7 @@ class MissionData:
         snap = Snapshot(moment, client, clients, flights, waiting, refusals, lines, pulse, landed)
         snap.machine = socket.gethostname()
         snap.usage, snap.usage_by_role, snap.review_waits = usage, by_role, review_waits
+        snap.cache_by_role = cache_by_role
         snap.crew = self._crew(flights)
         snap.jobs, snap.declared_jobs = self._jobs(project_ids if chosen else None, slugs)
         from prat import epics
@@ -452,8 +457,8 @@ class MissionData:
 
     def _usage(
         self, session: Any, project_ids: set[int] | None, now: datetime
-    ) -> tuple[list[UsageRow], dict[str, float]]:
-        """The last day's usage by model, and by kind of work (role)."""
+    ) -> tuple[list[UsageRow], dict[str, float], dict[str, float | None]]:
+        """The last day's usage by model, by kind of work (role), and each role's cache share."""
         from prat.usage import merge
 
         since = (now - timedelta(hours=24)).replace(tzinfo=None)
@@ -463,12 +468,19 @@ class MissionData:
         if project_ids is not None:
             runs = [r for r in runs if r.card.project_id in project_ids]
         roles: dict[str, float] = {}
+        tokens: dict[str, list[float]] = {}  # role -> [cache_read, all input]
         usages = []
         for run in runs:
             for role, data in ((run.usage or {}).get("roles") or {}).items():
                 usages.append(data)
-                spent = sum(float(v.get("usd") or 0) for v in (data.get("models") or {}).values())
+                models = (data.get("models") or {}).values()
+                spent = sum(float(v.get("usd") or 0) for v in models)
                 roles[str(role)] = roles.get(str(role), 0.0) + spent
+                pair = tokens.setdefault(str(role), [0.0, 0.0])
+                for v in models:
+                    read = float(v.get("cache_read") or 0)
+                    pair[0] += read
+                    pair[1] += read + float(v.get("input") or 0) + float(v.get("cache_write") or 0)
         rows = [
             UsageRow(
                 model,
@@ -481,7 +493,8 @@ class MissionData:
             for model, row in merge(usages).items()
         ]
         rows.sort(key=lambda r: r.usd, reverse=True)
-        return rows, roles
+        cache = {role: (read / total if total else None) for role, (read, total) in tokens.items()}
+        return rows, roles, cache
 
     def _landed(self, session: Any, project_ids: set[int] | None) -> list[Landing]:
         query = select(Event).where(Event.kind == "card.merged").order_by(Event.id.desc())

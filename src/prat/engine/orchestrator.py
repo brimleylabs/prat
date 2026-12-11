@@ -3572,6 +3572,14 @@ class Engine:
                 knowledge="\n\n".join(
                     t for t in (coaching, knowledge.text, facts, files, standards) if t
                 ),
+                # The same conditions as _finish_check: the builder is told PRAT runs the gates
+                # as it finishes only when PRAT will.
+                finish_checks=(
+                    self.settings.finish_checks
+                    and self.settings.finish_check_rounds >= 1
+                    and not ctx.is_setup
+                    and ctx.card_kind is CardKind.CHANGE
+                ),
             )
             task_prompt = builder_task_prompt(feedback=ctx.feedback, plan=ctx.plan)
         try:

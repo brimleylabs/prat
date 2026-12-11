@@ -468,5 +468,8 @@ def usage_screen(snap: Snapshot) -> RenderableType:
             line = Text(f"  {role:<18}", style=TEXT)
             line.append_text(bar(spent / total, 24))
             line.append(f" {spent / total:.0%}", style=MUTED)
+            share = snap.cache_by_role.get(role)
+            if share is not None:
+                line.append(f"   cache {share:.0%}", style=MUTED)
             parts.append(line)
     return Group(*parts)

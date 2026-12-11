@@ -127,3 +127,28 @@ async def test_ideas_waiting_show_on_the_crew_screen_and_as_an_alert(
     console = Console(width=170, record=True)
     console.print(crew_screen(snap))
     assert "1 idea waiting for you" in console.export_text()
+
+
+async def test_usage_shows_each_roles_cache_share(
+    settings: Settings, db: Database, project: Project
+) -> None:
+    card_id = await in_review(settings, db, project)
+    from prat.db import Run
+
+    with db.session() as session:
+        run = session.query(Run).filter(Run.card_id == card_id).one()
+        run.usage = {
+            "roles": {
+                "builder": {
+                    "models": {"m": {"input": 10, "cache_read": 90, "cache_write": 0, "usd": 1.0}}
+                },
+                "critic": {
+                    "models": {"m": {"input": 30, "cache_read": 50, "cache_write": 20, "usd": 0.5}}
+                },
+            }
+        }
+        session.commit()
+    snap = MissionData(settings, db).snapshot()
+    assert snap.cache_by_role["builder"] == pytest.approx(0.9)
+    assert snap.cache_by_role["critic"] == pytest.approx(0.5)
+    assert snap.usage_by_role["builder"] == pytest.approx(1.0)

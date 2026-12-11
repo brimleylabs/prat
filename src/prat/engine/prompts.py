@@ -112,14 +112,34 @@ def project_facts(spec: ProjectSpec, autonomy: Autonomy | None = None) -> str:
     return "\n".join(lines)
 
 
-def _test_instruction(spec: ProjectSpec) -> str:
+def _test_instruction(spec: ProjectSpec, *, finish_checks: bool = False) -> str:
+    """How the builder tests while it works. When PRAT runs the gates as the builder finishes,
+    the builder's own full-suite runs repeat that work: in two weeks of real cards a builder's
+    test run took 53 seconds on average and setup re-runs up to three minutes each."""
     test = spec.commands.get("test")
-    if test is not None:
-        return (
+    setup = spec.commands.get("setup")
+    lines = []
+    if setup is not None:
+        lines.append(
+            f"- Run the project's setup (`{command_text(setup)}`) once before you first need "
+            "it; run it again only after you change dependency or setup files."
+        )
+    if finish_checks and spec.verify.gates:
+        lines.append(
+            "- While you work, run the tests for the code you changed, a file or a test name at a "
+            "time. When you finish, PRAT runs the project's gates ("
+            + ", ".join(spec.verify.gates)
+            + ") itself and gives you any failure here to fix, so you do not need to run the "
+            "whole suite yourself."
+        )
+    elif test is not None:
+        lines.append(
             f"- Before you finish, run the project's test command (`{command_text(test)}`) "
             "and make it pass."
         )
-    return "- Before you finish, run the tests that exist for the code you changed."
+    else:
+        lines.append("- Before you finish, run the tests that exist for the code you changed.")
+    return "\n".join(lines)
 
 
 # Builders like to write several files in one shell command (cat > a.py <<'EOF' ... EOF, again
@@ -165,6 +185,7 @@ def builder_system_prompt(
     autonomy: Autonomy,
     repo_instructions: Sequence[RepoInstruction] = (),
     knowledge: str = "",
+    finish_checks: bool = False,
 ) -> str:
     rules = [
         "# Rules",
@@ -172,7 +193,7 @@ def builder_system_prompt(
         "create, change or commit files anywhere else.",
         "- Do not commit: PRAT commits your work when you finish. Never push, and do not "
         "change git remotes or configuration: PRAT merges approved work locally.",
-        _test_instruction(spec),
+        _test_instruction(spec, finish_checks=finish_checks),
         "- Do not read or write secret files (.env, keys, credentials).",
         "- PRAT commits everything in the worktree: never leave logs, local databases, "
         "screenshots, caches or dev credentials in it. Add them to .gitignore instead.",

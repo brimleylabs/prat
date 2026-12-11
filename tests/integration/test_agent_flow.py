@@ -360,7 +360,8 @@ async def test_builder_prompts(settings: Settings, db: Database, project: Projec
     system = task.system_prompt
     assert "Add greet()" in system and "- returns hi" in system
     assert "BLOCKED: <" in system and "Never push" in system
-    assert "run the project's test command" in system
+    assert "run the tests for the code you changed" in system
+    assert "PRAT runs the project's gates" in system
     assert "Never write to: .git, .prat/, migrations/**" in system
     assert "# Repository instructions" not in system
     model = next(e for e in journal(last_run(db, card_id)) if e.kind == "execute.model")
