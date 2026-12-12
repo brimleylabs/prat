@@ -176,7 +176,7 @@ async def test_a_comment_added_while_the_builder_works_reaches_it_before_it_fini
     project = project_factory(project_toml=project_toml(test_code="import sys; sys.exit(0)"))
     script = [
         GREET,
-        {"op": "wait", "seconds": 2},
+        {"op": "wait", "seconds": 4},
         {"op": "finish"},
         FIX,
         {"op": "finish", "message": "done"},
@@ -188,11 +188,10 @@ async def test_a_comment_added_while_the_builder_works_reaches_it_before_it_fini
             session, store.get_card(session, card_id), "old note", author=CommentAuthor.HUMAN
         )
     task = asyncio.create_task(engine.run_card(card_id))
-    for _ in range(200):
-        if engine.is_active(card_id):
+    for _ in range(1500):  # add the comment while the builder waits, however slow the runner
+        if runtime.sessions:
             break
         await asyncio.sleep(0.02)
-    await asyncio.sleep(0.5)
     with db.session() as session:
         card = store.get_card(session, card_id)
         added = store.add_comment(

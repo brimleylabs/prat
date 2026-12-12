@@ -1,9 +1,16 @@
 from __future__ import annotations
 
 import stat
+import sys
 from pathlib import Path
 
+import pytest
+
 from prat.sandbox import sweep
+
+shell_docker = pytest.mark.skipif(
+    sys.platform == "win32", reason="the fake docker is a shell script"
+)
 
 
 def fake_docker(tmp_path: Path, labels: list[str], networks: list[str]) -> tuple[str, Path]:
@@ -22,6 +29,7 @@ def fake_docker(tmp_path: Path, labels: list[str], networks: list[str]) -> tuple
     return str(script), calls
 
 
+@shell_docker
 def test_sweep_removes_leftovers_but_not_running_or_kept_sandboxes(tmp_path: Path) -> None:
     docker, calls = fake_docker(
         tmp_path,
@@ -41,6 +49,7 @@ def test_sweep_does_nothing_when_docker_fails(tmp_path: Path) -> None:
     assert sweep(str(tmp_path / "missing-docker"), active=set()) == []
 
 
+@shell_docker
 def test_sweep_asks_again_before_each_removal_and_skips_the_card_just_ended(tmp_path: Path) -> None:
     docker, calls = fake_docker(
         tmp_path,
