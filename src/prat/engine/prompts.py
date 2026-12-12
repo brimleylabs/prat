@@ -21,7 +21,6 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from prat.domain import Autonomy
-from prat.engine import repro
 from prat.engine.instructions import RepoInstruction
 from prat.projects import ProjectSpec, command_text
 
@@ -187,7 +186,6 @@ def builder_system_prompt(
     repo_instructions: Sequence[RepoInstruction] = (),
     knowledge: str = "",
     finish_checks: bool = False,
-    fail_first: bool = False,
 ) -> str:
     rules = [
         "# Rules",
@@ -209,8 +207,6 @@ def builder_system_prompt(
         "- Finish with two or three lines on what you changed and how you checked it; PRAT "
         "writes the card's summary from the diff.",
     ]
-    if fail_first:
-        rules.insert(3, f"- {repro.instruction()}")
     instructions = repository_instructions(repo_instructions)
     if instructions:
         rules.append(

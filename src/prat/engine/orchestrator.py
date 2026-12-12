@@ -69,7 +69,6 @@ from prat.engine import (
     crewing,
     evidence,
     heldout,
-    repro,
     screencheck,
     speculative,
     tidy,
@@ -374,8 +373,6 @@ class _Active:
     # worktree: its first run, then its run after the builder was shown it failing.
     held_out: asyncio.Task[Any] | None = None
     held_ran: dict[str, list[evidence.Ran]] = field(default_factory=dict)
-    # Fail-first checks (prat.engine.repro) already run per builder worktree.
-    repro_ran: dict[str, int] = field(default_factory=dict)
 
     def stop_gates(self, keep: str | None = None) -> None:
         """Stop the speculative gate runs, all but the one for tree ``keep``."""
@@ -2527,13 +2524,8 @@ class Engine:
                     active.gates[slot] = (tree, threading.Event(), kept)
                     if self.settings.sandbox == "docker":
                         active.sandboxed.add(tree)
-                # The project's own checks pass: does a test show the reported bug?
-                repro_said = await self._repro_check(ctx, active, worktree, commit, slot)
-                if repro_said:
-                    rounds += 1
-                    return repro_said
-                # Now the test written from the card alone. It runs on this machine, so not
-                # with a sandbox, whose dependencies live in it.
+                # The project's own checks pass: now the test written from the card alone. It
+                # runs on this machine, so not with a sandbox, whose dependencies live in it.
                 held_said = (
                     None
                     if self.settings.sandbox == "docker"
@@ -2812,87 +2804,6 @@ class Engine:
         self._setups.add(task)
         task.add_done_callback(self._setups.discard)
         return task
-
-    def _fail_first(self, ctx: _Ctx) -> bool:
-        """Whether this card gets the fail-first instruction and check (prat.engine.repro)."""
-        return (
-            self.settings.fail_first == "bugs"
-            and ctx.card_kind is CardKind.CHANGE
-            and not ctx.is_setup
-            and bool(ctx.project_spec.verify.gates)
-            and repro.looks_like_bug(ctx.title, ctx.goal)
-        )
-
-    async def _repro_check(
-        self, ctx: _Ctx, active: _Active, worktree: Path, commit: str, slot: str
-    ) -> str | None:
-        """Run the builder's tests on the code from before its fix (prat.engine.repro). The
-        first finding goes back to the builder; later ones are only journalled."""
-        if not self._fail_first(ctx) or ctx.base is None:
-            return None
-        count = active.repro_ran.get(slot, 0)
-        if count >= 2:
-            return None
-        active.repro_ran[slot] = count + 1
-        split = await asyncio.to_thread(repro.split_changes, worktree, ctx.base, commit)
-        if not split.tests:
-            ctx.journal.append("verify.repro", {"worktree": slot, "result": "no_tests"})
-            return repro.no_tests_feedback() if count == 0 else None
-        names = repro.test_gates(ctx.project_spec.verify.gates)
-        if not names or not split.others:
-            return None
-        spec = ctx.project_spec
-        logs = ctx.run_dir / f"repro-{commit[:10]}"
-        await asyncio.to_thread(logs.mkdir, parents=True, exist_ok=True)
-        env = _database_env(spec, ctx.card_id, self._environ(ctx.project_slug))
-        sandbox: Sandbox | None = None
-        if self.settings.sandbox == "docker":
-            try:
-                sandbox = await asyncio.to_thread(
-                    self._sandbox, dataclasses.replace(ctx, worktree=worktree), env
-                )
-            except SandboxError as exc:
-                ctx.journal.append("verify.repro", {"worktree": slot, "skipped": str(exc)[:300]})
-                return None
-        stop, idle = threading.Event(), asyncio.Event()
-        active.finishing[slot] = (stop, idle)
-        try:
-            await asyncio.to_thread(repro.revert_fix, worktree, ctx.base, split.others)
-            gates = await asyncio.to_thread(
-                functools.partial(
-                    run_gates,
-                    spec,
-                    worktree,
-                    logs,
-                    names=names,
-                    stop=stop,
-                    timeout=min(spec.verify.timeout_seconds, self.settings.gate_timeout_seconds),
-                    env=env or None,
-                    sandbox=sandbox,
-                )
-            )
-        finally:
-            await asyncio.to_thread(speculative.restore, worktree, commit)
-            if active.finishing.get(slot, (None, None))[1] is idle:
-                active.finishing.pop(slot, None)
-            idle.set()
-        if stop.is_set() or not gates:
-            return None
-        failed = next((g for g in gates if not g.passed), None)
-        if failed is not None and (failed.cancelled or failed.timed_out):
-            return None
-        reproduced = failed is not None
-        ctx.journal.append(
-            "verify.repro",
-            {
-                "worktree": slot,
-                "result": "fails_before_fix" if reproduced else "passes_before_fix",
-                "tests": split.tests[:20],
-            },
-        )
-        if reproduced or count > 0:
-            return None
-        return repro.passed_feedback(split.tests)
 
     async def _held_out_check(
         self, ctx: _Ctx, active: _Active, worktree: Path, commit: str, slot: str
@@ -3669,7 +3580,6 @@ class Engine:
                     and not ctx.is_setup
                     and ctx.card_kind is CardKind.CHANGE
                 ),
-                fail_first=self._fail_first(ctx),
             )
             task_prompt = builder_task_prompt(feedback=ctx.feedback, plan=ctx.plan)
         try:

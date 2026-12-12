@@ -32,3 +32,7 @@ The builder already writes a reproducing test first: these cards ask for "a test
 each fix", and PRAT's finish checks run the tests. The check had nothing to catch. The misses
 are all on one case (column-nul-kilobyte) in both conditions, where a builder fixed two of three
 bugs; a test-first rule does not help a bug the builder never finds.
+
+## Afterwards
+
+The fail-first code (prat.engine.repro, setting fail_first) was removed in the next commit, since it showed no gain. It is kept in history at f6e0cfa if it is ever retried.

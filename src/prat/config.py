@@ -185,11 +185,6 @@ class Settings(BaseSettings):
     # run on that work when it is handed over (prat.engine.heldout). "high": for cards of high
     # complexity; "all": for every change card; "off": never.
     held_out_tests: Literal["off", "high", "all"] = "off"
-    # Fail first (prat.engine.repro): for a card that reports a bug, the builder is told to
-    # write a test that reproduces it first, and as it finishes PRAT runs its tests on the code
-    # as it was before the fix and hands the work back once when none of them fails there.
-    # "bugs": cards that read as bug reports; "off": never.
-    fail_first: Literal["off", "bugs"] = "off"
     # Fact packs (prat.packs): "backlog" researches waiting cards while nothing is being built
     # and gives a builder the pack that still holds; "off" neither builds nor uses them.
     fact_packs: Literal["backlog", "off"] = "backlog"
