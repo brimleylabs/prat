@@ -21,6 +21,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from prat.domain import Autonomy
+from prat.engine import repro
 from prat.engine.instructions import RepoInstruction
 from prat.projects import ProjectSpec, command_text
 
@@ -186,6 +187,7 @@ def builder_system_prompt(
     repo_instructions: Sequence[RepoInstruction] = (),
     knowledge: str = "",
     finish_checks: bool = False,
+    fail_first: bool = False,
 ) -> str:
     rules = [
         "# Rules",
@@ -207,6 +209,8 @@ def builder_system_prompt(
         "- Finish with two or three lines on what you changed and how you checked it; PRAT "
         "writes the card's summary from the diff.",
     ]
+    if fail_first:
+        rules.insert(3, f"- {repro.instruction()}")
     instructions = repository_instructions(repo_instructions)
     if instructions:
         rules.append(
@@ -328,6 +332,10 @@ Rules:
   a command that fails goes straight back to the builder; one without may wait for a person,
   so give one whenever the fault can be shown by running something. Commands that read and
   test only: nothing that changes a file. Leave it empty when nothing that runs can show it.
+- PRAT, not the author, writes the commit messages (the card's title, then "Card N, run M.")
+  and does any merging or pushing. A criterion about a commit message, a branch or a push is
+  not the author's to meet: mark it met with the evidence "PRAT writes commits" and name it in
+  the summary for the person who merges.
 - Never try to modify anything.
 
 Your answer is the review itself, as this JSON object. Evidence names where you saw it (a file
