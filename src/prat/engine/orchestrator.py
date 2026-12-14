@@ -637,6 +637,7 @@ class Engine:
                     f"card {card_id} is {card.status}; only ready or rework cards run"
                 )
             project_id = card.project_id
+        started = False
         try:
             while True:
                 await self._governed(card_id)
@@ -648,10 +649,16 @@ class Engine:
                         if reason is None:
                             self._hold(card_id, None)
                             run_id = self._start_run(card_id)
+                            started = True
                     if reason is None:
                         return await self._drive(run_id, card_id)
                 self._hold(card_id, reason)
         except asyncio.CancelledError:
+            if started:
+                # A run exists: its own steps record how it ended. A cancel arriving as a
+                # finished run lets go must not turn the card it just sent back into
+                # "cancelled in queue" (training run 2026-12-13, card 63).
+                raise
             # Cancelled while still queued: no run exists yet.
             if self._suspending:
                 with self.db.session() as session:
