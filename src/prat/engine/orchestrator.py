@@ -581,14 +581,16 @@ class Engine:
 
     def pick_up_ready(self, min_age_seconds: float = 30.0) -> list[int]:
         """Queue ready cards that nothing is running: made ready outside this server, such as
-        `prat card add --ready` in a terminal. A card younger than ``min_age_seconds`` or held
-        with a reason may belong to another process about to run it, so it is left alone."""
+        `prat card add --ready` in a terminal, or sent back with `prat card rework` (a supervisor's
+        send-back sat in rework until something else queued it; training run 2026-12-13). A card
+        younger than ``min_age_seconds`` or held with a reason may belong to another process about
+        to run it, so it is left alone."""
         cutoff = datetime.now(UTC) - timedelta(seconds=min_age_seconds)
         with self.db.session() as session:
             ready = list(
                 session.scalars(
                     select(Card).where(
-                        Card.status == CardStatus.READY,
+                        Card.status.in_((CardStatus.READY, CardStatus.REWORK)),
                         Card.hold_reason.is_(None),
                         # An epic's parts are started by its swarm.
                         Card.parent_id.is_(None),

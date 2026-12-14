@@ -977,6 +977,29 @@ async def test_a_ready_card_made_outside_the_server_is_picked_up(
     assert card_state(db, fresh)[0] is CardStatus.READY
 
 
+async def test_a_card_sent_back_outside_the_server_is_picked_up(
+    settings: Settings, db: Database, project: Project
+) -> None:
+    """`prat card rework` in another process (the supervisor's send-back) left the card in rework
+    until something else queued it (card 65, 2026-12-13)."""
+    from prat.domain import CommentAuthor
+
+    card_id = add_card(db, project, title="Sent back")
+    engine, _ = make_engine(settings, db, [*WRITE_GREET, *WRITE_GREET])
+    await engine.run_card(card_id)
+    with db.session() as session:
+        card = store.get_card(session, card_id)
+        store.add_comment(session, card, "make it louder", author=CommentAuthor.HUMAN)
+    engine.rework(card_id)
+    with db.session() as session:
+        old = datetime.now(UTC) - timedelta(minutes=5)
+        session.execute(update(Card).where(Card.id == card_id).values(updated_at=old))
+
+    assert engine.pick_up_ready() == [card_id]
+    await engine._tasks[card_id]
+    assert card_state(db, card_id)[0] is CardStatus.REVIEW
+
+
 async def test_a_card_sent_back_is_built_again_with_more_effort(
     settings: Settings, db: Database, project: Project
 ) -> None:
