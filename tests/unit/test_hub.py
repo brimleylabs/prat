@@ -327,6 +327,26 @@ async def test_local_states_map_to_hub_events(linked: Settings, db: Database, hu
     assert sent == ["building", "in_review", "sent_back", "building", "in_review", "merged"]
 
 
+async def test_a_card_built_again_says_building_before_its_heartbeat(
+    linked: Settings, db: Database, hub: FakeHub
+) -> None:
+    """The hub refuses a heartbeat on a sent_back card (409). Sent first, it stopped the pass, so
+    the hub showed sent_back and stale progress for a whole rework (card 65, 2026-12-13)."""
+    hub.cards = [hub_card()]
+    await run_sync(linked, db, hub)
+    card_id = local_card(db)
+    move(db, card_id, CardStatus.READY, CardStatus.RUNNING)
+    await run_sync(linked, db, hub)
+    move(db, card_id, CardStatus.REVIEW)
+    move(db, card_id, CardStatus.REWORK)
+    await run_sync(linked, db, hub)
+    move(db, card_id, CardStatus.RUNNING)
+    start = len(hub.requests)
+    await run_sync(linked, db, hub)
+    after = [(p.rsplit("/", 1)[-1], (b or {}).get("to_status")) for m, p, b in hub.requests[start:]]
+    assert after.index(("events", "building")) < after.index(("heartbeat", None))
+
+
 # Packets and the secret scan -----------------------------------------------------------------
 
 

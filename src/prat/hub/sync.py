@@ -378,14 +378,6 @@ def _push_card(
             session.commit()
         if not hub.claimed:
             return
-        if status == CardStatus.RUNNING:
-            client.heartbeat(hub.hub_card_id, lease, _progress(card))
-            report.heartbeats += 1
-        elif status in (CardStatus.FAILED, CardStatus.BLOCKED) and hub.reported == "building":
-            # The hub has no "failed": say so in the card's live progress, so nobody reads a
-            # stopped card as still building. Sent while it stays stopped (a few bytes a sync).
-            client.heartbeat(hub.hub_card_id, lease, _stopped(card, reason))
-            report.heartbeats += 1
         wanted = HUB_STATUS.get(status)
         if wanted and wanted != hub.reported:
             for to_status in _path(hub.reported, wanted):
@@ -412,6 +404,17 @@ def _push_card(
                 hub.reported = to_status
                 report.events += 1
                 session.commit()
+        # Heartbeats after the status: a card built again after a send-back is still sent_back on
+        # the hub until "building" is posted, and a heartbeat before that answered 409 and stopped
+        # the pass, so the hub showed sent_back and stale progress for the whole rework (card 65).
+        if status == CardStatus.RUNNING:
+            client.heartbeat(hub.hub_card_id, lease, _progress(card))
+            report.heartbeats += 1
+        elif status in (CardStatus.FAILED, CardStatus.BLOCKED) and hub.reported == "building":
+            # The hub has no "failed": say so in the card's live progress, so nobody reads a
+            # stopped card as still building. Sent while it stays stopped (a few bytes a sync).
+            client.heartbeat(hub.hub_card_id, lease, _stopped(card, reason))
+            report.heartbeats += 1
         if status == CardStatus.REVIEW:
             packet = _packet(session, hub)
             if packet is not None and packet["commit_sha"] != hub.packet_commit:
