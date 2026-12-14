@@ -367,6 +367,9 @@ def test_by_default_one_agent_builds_the_whole_first_version(
             assert m["title"] in card.goal
         assert "report_progress" in card.goal and "[screens]" in card.goal
         assert "Warm paper and ink" in card.goal
+        assert (
+            newproject.MULTI_CARD_SCOPE not in card.goal
+        )  # it would contradict "build every milestone"
 
 
 def test_the_single_build_runs_contracts_first_then_parts_in_parallel() -> None:

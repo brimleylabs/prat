@@ -735,13 +735,18 @@ the first milestone, exactly in the stack it names: {foundation_goal}
 Then make it runnable and checkable by PRAT the way any setup card does (.prat/setup.sh and
 .prat/project.toml with setup, test and lint gates and an environment whose health URL answers).
 Follow the ecosystem's conventions the design names (layout, configuration from environment
-variables, test framework). Build only the foundation: later milestones are their own cards.
+variables, test framework). {scope}
 
 When the app has screens, the foundation also lays down the design direction from
 docs/ARCHITECTURE.md as a small design system (tokens for light and dark, the self-hosted faces, a
 base layout) and turns on PRAT's screen checks in .prat/project.toml: a [screens] section naming
 the environment and the pages listed there ({pages}), so every later card that changes the
 interface is opened and checked at phone and desktop widths."""
+
+
+# Only when milestones are separate cards (new_project_build = "cards"). A single start-to-finish
+# card carried this sentence too and contradicted itself (training run 2026-12-13).
+MULTI_CARD_SCOPE = "Build only the foundation: later milestones are their own cards."
 
 
 ONTO_FOUNDATION_GOAL = """\
@@ -752,7 +757,7 @@ design below, then build the foundation, the first milestone, exactly in the sta
 {foundation_goal}
 
 Keep the project runnable and checkable by PRAT (.prat/project.toml gates and an environment whose
-health URL answers). Build only the foundation: later milestones are their own cards.
+health URL answers). {scope}
 
 When the app has screens, the foundation also lays down the design direction from the design
 below as a small design system (tokens for light and dark, the self-hosted faces, a base layout)
@@ -901,10 +906,13 @@ def single_card(
     first = milestones[0]
     goal = (
         ONTO_FOUNDATION_GOAL.format(
-            foundation_goal=first["goal"], architecture=architecture_markdown(proposal), pages=pages
+            foundation_goal=first["goal"],
+            architecture=architecture_markdown(proposal),
+            pages=pages,
+            scope="",
         )
         if onto
-        else FOUNDATION_GOAL.format(foundation_goal=first["goal"], pages=pages)
+        else FOUNDATION_GOAL.format(foundation_goal=first["goal"], pages=pages, scope="")
     ) + SINGLE_GOAL.format(total=len(milestones), milestones=listing)
     if direction:
         goal += f"\n\nFollow the design direction throughout ({direction})."
@@ -958,9 +966,12 @@ def milestone_cards(
                 foundation_goal=first["goal"],
                 architecture=architecture_markdown(proposal),
                 pages=pages,
+                scope=MULTI_CARD_SCOPE,
             )
             if onto
-            else FOUNDATION_GOAL.format(foundation_goal=first["goal"], pages=pages)
+            else FOUNDATION_GOAL.format(
+                foundation_goal=first["goal"], pages=pages, scope=MULTI_CARD_SCOPE
+            )
         ),
         acceptance_criteria="\n".join(
             x for x in (first["acceptance_criteria"], SETUP_CRITERIA) if x
