@@ -180,6 +180,45 @@ def _database(
 
 
 @app.command()
+def doctor(
+    ctx: typer.Context,
+    as_json: Annotated[bool, typer.Option("--json", help="Print findings as JSON.")] = False,
+    fix: Annotated[
+        bool, typer.Option("--fix", help="Apply the repairs that cannot lose work.")
+    ] = False,
+) -> None:
+    """Find cards whose status, runs and hub record disagree, and say what repairs each."""
+    import json as _json
+
+    from prat import doctor as _doctor
+
+    with _database(ctx) as (settings, db):
+        findings = _doctor.diagnose(db, settings.stale_run_seconds)
+        repaired = _doctor.repair(db, findings) if fix else []
+    if repaired:
+        from prat.dolt import versioning
+
+        with _database(ctx) as (_, db):
+            versioning.commit(db, "prat doctor: restored cards the queue cancelled", actor="person")
+    if as_json:
+        print(
+            _json.dumps(
+                {
+                    "findings": [f.to_dict() for f in findings],
+                    "repaired": [f.card_id for f in repaired],
+                }
+            )
+        )
+        return
+    if not findings:
+        console.print("No disagreements found.")
+        return
+    for f in findings:
+        mark = " (repaired)" if f in repaired else ""
+        console.print(f"card {f.card_id} {f.kind}{mark}: {escape(f.detail)}. {escape(f.repair)}")
+
+
+@app.command()
 def version() -> None:
     """Print the version."""
     console.print(__version__)
