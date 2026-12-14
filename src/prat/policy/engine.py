@@ -322,6 +322,12 @@ LOOPBACK_URL = re.compile(
     re.IGNORECASE,
 )
 CURL_SHORT_FLAGS = frozenset("sSfiIv")
+# A download from a sandbox registry: https only, a plain host (no credentials or port); the
+# path may hold "@" (npm scopes such as @fontsource/...).
+DOWNLOAD_URL = re.compile(r"^https://([a-z0-9.-]+)(?:/\S*)?$", re.IGNORECASE)
+DOWNLOAD_SHORT_FLAGS = frozenset("sSf")
+DOWNLOAD_FLAGS = _words("--silent --show-error --fail --compressed")
+DOWNLOAD_VALUE_OPTIONS = _words("-o --output -m --max-time --connect-timeout --retry --retry-delay")
 CURL_FLAGS = _words(
     "--silent --show-error --fail --fail-with-body --include --head --verbose --compressed"
 )
@@ -400,12 +406,15 @@ class Policy:
         project_files: bool = False,
         package_installs: bool = False,
         readable_roots: Iterable[Path] = (),
+        download_hosts: Iterable[str] = (),
     ) -> None:
         self.autonomy = autonomy
         # Folders an agent may read although they sit inside a denied root: the run's own
         # folder (screenshots and the review note), never anything else of PRAT's.
         self.readable_roots = [paths.resolve(p) for p in readable_roots]
         self.package_installs = package_installs
+        # Hosts a plain HTTPS download may reach at medium (the setup card's sandbox registries).
+        self.download_hosts = tuple(h.lower().lstrip(".") for h in download_hosts if h)
         self.denied_commands = [(pattern, reason) for pattern, reason in denied_commands]
         self.web_access = web_access
         self.workdir = paths.resolve(workdir)
@@ -779,6 +788,9 @@ class Policy:
             local_check = self._decide_loopback_curl(args, ctx)
             if local_check is not None:
                 return local_check
+            download = self._decide_registry_download(args, ctx)
+            if download is not None:
+                return download
         if name in NETWORK_COMMANDS:
             return self._require(Autonomy.HIGH, f"{name} uses the network")
         if name in PACKAGE_INSTALL and args and args[0] in PACKAGE_INSTALL[name]:
@@ -955,6 +967,47 @@ class Policy:
         if not urls or not all(LOOPBACK_URL.match(url) for url in urls):
             return None
         return self._require(Autonomy.MEDIUM, "curl to this machine")
+
+    def _decide_registry_download(self, args: Sequence[str], ctx: _Ctx) -> Decision | None:
+        """A plain HTTPS GET of a file from one of ``download_hosts`` (the package registries a
+        setup card's sandbox allows), judged at medium: fonts and scripts published as npm or
+        PyPI packages are vendored this way (training run 2026-12-13: the builder could
+        pip install but not fetch htmx.org from registry.npmjs.org). Only -o/--output (into
+        writable paths), silence, fail and retry/timeout options are allowed: no method, header,
+        data, upload, config file, proxy or redirect following. None for anything else."""
+        if not self.download_hosts:
+            return None
+        urls: list[str] = []
+        i = 0
+        while i < len(args):
+            arg = args[i]
+            if arg in DOWNLOAD_VALUE_OPTIONS:
+                if i + 1 >= len(args):
+                    return None
+                if arg in ("-o", "--output"):
+                    decision = self._require_write(args[i + 1], ctx, "curl -o")
+                    if not decision.allowed:
+                        return decision
+                i += 2
+                continue
+            short = arg.startswith("-") and not arg.startswith("--") and len(arg) > 1
+            if arg in DOWNLOAD_FLAGS or (short and set(arg[1:]) <= DOWNLOAD_SHORT_FLAGS):
+                i += 1
+                continue
+            if arg.startswith("-"):
+                return None
+            urls.append(arg)
+            i += 1
+        if not urls or not all(self._download_host_ok(url) for url in urls):
+            return None
+        return self._require(Autonomy.MEDIUM, "curl download from a sandbox registry")
+
+    def _download_host_ok(self, url: str) -> bool:
+        found = DOWNLOAD_URL.match(url)
+        if not found:
+            return False
+        host = found.group(1).lower()
+        return any(host == h or host.endswith("." + h) for h in self.download_hosts)
 
     def _decide_file_command(self, name: str, args: list[str], ctx: _Ctx) -> Decision:
         level = self._require(Autonomy.LOW, f"{name} changes files")

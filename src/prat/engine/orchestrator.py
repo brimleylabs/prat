@@ -173,6 +173,20 @@ MAX_EXTRA_PAGES = 4
 MAX_SCREEN_PAGES = 16
 
 # Added to the builder's instructions when its shell commands run in the sandbox.
+# Setup cards vendor fonts and scripts; the builder asked for them instead of fetching them
+# (training run 2026-12-13), not knowing which hosts and commands are open to it.
+VENDOR_NOTE = """
+
+To vendor files that are published as packages (htmx as `htmx.org`, fonts as
+`@fontsource/<family>` or `@fontsource-variable/<family>`, other front-end assets), fetch them
+yourself: `npm pack <pkg>@<version>` or
+`curl -sSf -o <file> https://registry.npmjs.org/<pkg>/-/<name>-<version>.tgz`, then unpack and
+copy the files you need with their LICENSE. Downloads may come only from these hosts: {hosts}.
+CDNs and font services (unpkg, jsdelivr, Google Fonts) are not reachable, and redirects are not
+followed. Do not stop to ask for files you can fetch this way.
+"""
+
+
 SANDBOX_NOTE = """
 
 # Sandbox
@@ -3457,6 +3471,10 @@ class Engine:
             # In the sandbox, installs reach the package registries only (egress proxy).
             package_installs=self.settings.sandbox == "docker"
             and self.settings.sandbox_package_installs,
+            # The setup card's builder may fetch files (fonts, scripts) from those registries too.
+            download_hosts=self.settings.sandbox_egress
+            if self.settings.sandbox == "docker" and autonomy is None and ctx.is_setup
+            else (),
             # The run's folder holds the pages' screenshots the reviewer must open.
             readable_roots=[ctx.run_dir],
         )
@@ -3594,6 +3612,8 @@ class Engine:
             )
         if sandbox is not None:
             system_prompt += SANDBOX_NOTE.format(network="has" if sandbox.network else "has no")
+            if ctx.is_setup and self.settings.sandbox_egress:
+                system_prompt += VENDOR_NOTE.format(hosts=", ".join(self.settings.sandbox_egress))
         await self._introductions(ctx)
         crew_session = await asyncio.to_thread(self._crew, ctx, str(role))
         if crew_session is not None:
